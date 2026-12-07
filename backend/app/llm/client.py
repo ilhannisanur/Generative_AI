@@ -15,3 +15,11 @@ def make_client() -> anthropic.Anthropic:
     if api_key is not None:
         return anthropic.Anthropic(api_key=api_key.get_secret_value())
     return anthropic.Anthropic()
+
+
+def make_async_client() -> anthropic.AsyncAnthropic:
+    """Async variant of `make_client`, for the agent loop."""
+    api_key = get_settings().anthropic_api_key
+    if api_key is not None:
+        return anthropic.AsyncAnthropic(api_key=api_key.get_secret_value())
+    return anthropic.AsyncAnthropic()
