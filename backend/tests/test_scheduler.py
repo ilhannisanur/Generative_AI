@@ -138,9 +138,17 @@ class Recorder:
         delay: float = 0.3,
         fail: frozenset[str] = frozenset(),
         delays: dict[str, float] | None = None,
+        waits_for: dict[str, str] | None = None,
+        waits_for_writes_of: dict[str, str] | None = None,
     ) -> None:
         self.delay = delay
         self.delays = delays or {}
+        # Task id -> id of a task whose final status must be reported before it finishes.
+        self.waits_for = waits_for or {}
+        # Task id -> id of a task whose files must be written before it finishes.
+        self.waits_for_writes_of = waits_for_writes_of or {}
+        self.ended: dict[str, asyncio.Event] = {}
+        self.written: dict[str, asyncio.Event] = {}
         self.fail = fail
         self.active: set[str] = set()
         self.max_active = 0
@@ -163,7 +171,12 @@ class Recorder:
                 files.append(self.extra_writes[task.id])
             command = " && ".join(f"echo {task.id} > {path}" for path in files)
             await asyncio.to_thread(ctx.sandbox.exec, command, 30, 4096)
+            self.event(self.written, task.id).set()
             await asyncio.sleep(self.delays.get(task.id, self.delay))
+            if task.id in self.waits_for_writes_of:
+                await self.event(self.written, self.waits_for_writes_of[task.id]).wait()
+            if task.id in self.waits_for:
+                await self.event(self.ended, self.waits_for[task.id]).wait()
             if task.id in self.fail:
                 raise AgentError(f"{task.id} could not finish")
             return result_for(task)
@@ -173,6 +186,12 @@ class Recorder:
 
     async def on_update(self, task: Task) -> None:
         self.updates.append((task.id, task.status))
+        if task.status in ("done", "failed"):
+            self.event(self.ended, task.id).set()
+
+    @staticmethod
+    def event(events: dict[str, asyncio.Event], task_id: str) -> asyncio.Event:
+        return events.setdefault(task_id, asyncio.Event())
 
 
 def git_log(sandbox: Sandbox) -> list[str]:
@@ -237,7 +256,8 @@ def test_already_done_tasks_count_as_dependencies(sandbox: Sandbox) -> None:
 
 @pytest.mark.docker
 def test_failed_task_fails_the_phase_after_running_tasks_finish(sandbox: Sandbox) -> None:
-    recorder = Recorder(fail=frozenset({"T1"}), delays={"T1": 0.05, "T2": 0.6})
+    # T2 finishes only after T1 has failed, so T4 must never start.
+    recorder = Recorder(fail=frozenset({"T1"}), waits_for={"T2": "T1"})
     tasks = [
         make_task("T1", ["a.py"]),
         make_task("T2", ["b.py"]),
@@ -269,8 +289,9 @@ def test_writes_outside_owned_files_fail_the_task(sandbox: Sandbox) -> None:
 
 @pytest.mark.docker
 def test_files_of_a_running_task_are_not_a_violation(sandbox: Sandbox) -> None:
-    # T2 writes b.py at once and is still running when T1 finishes and is checked.
-    recorder = Recorder(delays={"T1": 0.1, "T2": 1.0})
+    # T1 finishes only after T2 has written b.py, and T2 only after T1 is done, so b.py
+    # is in the workspace while T1 is checked.
+    recorder = Recorder(delay=0, waits_for={"T2": "T1"}, waits_for_writes_of={"T1": "T2"})
     tasks = [make_task("T1", ["a.py"]), make_task("T2", ["b.py"])]
     results = asyncio.run(run_tasks(tasks, 2, sandbox, recorder.run_one, recorder.on_update))
     assert [result.task_id for result in results] == ["T1", "T2"]
