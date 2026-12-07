@@ -21,7 +21,17 @@ Internal target for submission: **Dec 18, 18:00** (6 h buffer).
 
 Names are GitHub usernames. Teams submitter: to be chosen in issue #1.
 
-**Critical path:** M0 contracts → M1 agent loop + sandbox → M2 orchestrator. Life45 and emirulasozdag are on it; ceydayildizz and ilhannisanur take integration, testing, and review load off them during M1–M2.
+Work is split per issue so that every member carries about the same load in each milestone, so some issues cross the areas above. The issue's assignee owns the files listed under **Files** in that issue:
+
+| Issue | Assignee | Files outside their own area |
+|---|---|---|
+| #4 Workspace git | ceydayildizz | `backend/app/sandbox/workspace.py` |
+| #10 PM, Architect, QA and Reviewer roles | ceydayildizz | `backend/app/agents/` (those four roles and their prompts) |
+| #12 DAG scheduler | emirulasozdag | `backend/app/orchestrator/scheduler.py` |
+| #13 File ownership enforcement | ceydayildizz | `backend/app/tools/` (ownership checks in the write tools) |
+| #26 Live preview (stretch), sandbox part | Life45 | `backend/app/sandbox/` (exposing the preview port) |
+
+**Critical path:** M0 contracts → M1 agent loop, tools, workspace git and runs API → M2 orchestrator. Life45 (loop, orchestrator), emirulasozdag (tools, scheduler) and ceydayildizz (workspace git, runs API, roles) are on it; ilhannisanur builds the UI against the generated API types in parallel.
 
 ## Timeline
 
@@ -49,9 +59,9 @@ Dec  7  8 | 9 10 11 | 12 13 14 | 15 16 | 17 18 | 19 ........ slot (Dec 21 – Ja
 
 | Owner | Work |
 |---|---|
-| Life45 | `run_agent()` tool loop: streaming, strict tools, input validation, parallel tool results, refusal and `max_tokens` handling, usage events; Engineer role prompt |
-| emirulasozdag | All file tools + `run_command` with path checks, byte caps, timeouts; workspace git init and per-step commit helper |
-| ceydayildizz | `POST /api/runs`, `GET /api/runs/{id}`, event store, `WS /api/runs/{id}/events` with replay from `seq` |
+| Life45 | `run_agent()` tool loop: streaming, strict tools, input validation, parallel tool results, refusal and `max_tokens` handling, usage events; Engineer role prompt and the single-Engineer run |
+| emirulasozdag | All file tools + `run_command` with path checks, byte caps, timeouts; M1 exit check: the pieces put together end to end on `main` |
+| ceydayildizz | Workspace git: repo init, per-step commits, diffs, reading a finished run; `POST /api/runs`, `GET /api/runs/{id}`, event store, `WS /api/runs/{id}/events` with replay from `seq` |
 | ilhannisanur | New-project page; run view with a live agent timeline from the WebSocket |
 
 **Exit:** idea → a single Engineer agent builds files in the sandbox → visible live in the UI, end to end on `main`.
@@ -60,9 +70,9 @@ Dec  7  8 | 9 10 11 | 12 13 14 | 15 16 | 17 18 | 19 ........ slot (Dec 21 – Ja
 
 | Owner | Work |
 |---|---|
-| Life45 | PM, Architect, QA, Reviewer prompts; orchestrator phases; DAG scheduler with parallel engineers and file ownership; fix loops; iteration cap; budget stop; gates |
-| emirulasozdag | Ownership enforcement in write tools; test-report parsing for pytest and npm; first 5 benchmark specs + hidden tests |
-| ceydayildizz | Approvals, answers, files, diff endpoints; run-state transitions persisted; cancel plumbing |
+| Life45 | Orchestrator phases; gates; fix loops; iteration cap; budget stop; M2 exit check: 3 benchmark specs green through the UI |
+| emirulasozdag | DAG scheduler with parallel engineers and file ownership; test-report parsing for pytest and `node --test`; first 5 benchmark specs + hidden tests + scorer |
+| ceydayildizz | PM, Architect, QA, Reviewer roles and prompts; ownership enforcement in write tools; approvals, answers, cancel, files, diff endpoints |
 | ilhannisanur | Phase stepper, approval and question dialogs, task board, file tree + code viewer + diff, tests panel, cost meter |
 
 **Exit:** 3 benchmark specs finish green end to end through the UI.
@@ -73,9 +83,9 @@ Dec  7  8 | 9 10 11 | 12 13 14 | 15 16 | 17 18 | 19 ........ slot (Dec 21 – Ja
 |---|---|
 | Life45 | Prompt tuning on failing benchmark cases; single-agent baseline mode for the ablation |
 | emirulasozdag | Remaining benchmark specs; `eval/run_eval.py` matrix; CSV + charts |
-| ceydayildizz | Cancel, download zip, run history endpoint; readable error states end to end |
+| ceydayildizz | Download zip, run history endpoint; readable error states end to end; feature freeze check |
 | ilhannisanur | Run history page; error and empty states; UI polish; capture screenshots for the report |
-| Stretch | Web-app scenario: expose one sandbox port as a preview in the UI |
+| Stretch | Web-app scenario: Life45 exposes one sandbox port, ceydayildizz proxies it through the API, ilhannisanur shows it as a preview in the UI |
 
 **Feature freeze: Dec 16, 20:00.** After it, only bug fixes merge.
 
@@ -85,9 +95,11 @@ Dec  7  8 | 9 10 11 | 12 13 14 | 15 16 | 17 18 | 19 ........ slot (Dec 21 – Ja
 
 | Owner | Work |
 |---|---|
-| All | Each person drafts the report section for their workstream by Dec 17, 20:00 |
-| Life45 | Edits the whole report for consistency |
-| ilhannisanur | Builds the deck (≤15 slides) |
+| All | Each person drafts their report sections by Dec 17, 20:00 (section numbers from the report outline below) |
+| Life45 | Sections 5–6: agents, orchestration, prompting and structured outputs; edits the whole report for consistency |
+| emirulasozdag | Section 4 requirements; sections 5–6: tools, sandbox, safety and parallelism; section 7 evaluation |
+| ceydayildizz | Sections 1–3: abstract, introduction, related work; section 5: API and persistence; section 8 limitations |
+| ilhannisanur | Section 5: UI; builds the deck (≤15 slides) |
 | All | Review both on Dec 18 morning; submitter uploads by 18:00 |
 
 **Exit:** report and .pptx submitted on Teams.
