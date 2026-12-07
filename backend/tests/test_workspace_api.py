@@ -1,4 +1,7 @@
 import contextlib
+import io
+import re
+import zipfile
 from collections.abc import Iterator
 from dataclasses import dataclass
 
@@ -120,7 +123,54 @@ def test_run_without_workspace_is_404(api: TestClient) -> None:
 
 
 def test_unknown_run_is_404_everywhere(api: TestClient) -> None:
-    for path in ("files", "files/a.py", "diff/abc1234"):
+    for path in ("files", "files/a.py", "diff/abc1234", "download"):
         response = api.get(f"/api/runs/missing/{path}")
         assert response.status_code == 404
         assert response.json() == {"detail": RUN_NOT_FOUND}
+
+
+def _download(run: LiveRun) -> zipfile.ZipFile:
+    response = run.api.get(f"/api/runs/{run.run_id}/download")
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "application/zip"
+    disposition = response.headers["content-disposition"]
+    assert re.fullmatch(r'attachment; filename="project-\d{4}-\d{2}-\d{2}-\d{6}\.zip"', disposition)
+    assert run.run_id not in disposition
+    return zipfile.ZipFile(io.BytesIO(response.content))
+
+
+@pytest.mark.docker
+def test_download_leaves_out_git_dependencies_and_caches(live_run: LiveRun) -> None:
+    script = (
+        "mkdir -p node_modules/left-pad src/__pycache__ .venv/bin venv .pytest_cache"
+        " && echo x > node_modules/left-pad/index.js"
+        " && echo x > src/__pycache__/calc.cpython-312.pyc"
+        " && echo x > .venv/bin/python && echo x > venv/pyvenv.cfg"
+        " && echo x > .pytest_cache/README.md"
+        " && ln -s /etc/passwd src/passwd-link && ln -s /etc src/etc-link"
+    )
+    assert live_run.sandbox.exec(script, 30, 4096).exit_code == 0
+
+    archive = _download(live_run)
+    assert sorted(archive.namelist()) == [".gitignore", "logo.bin", "long.txt", "src/calc.py"]
+    assert archive.read("src/calc.py") == b"def add(a, b):\n    return a + b\n"
+    assert archive.read("logo.bin") == b"\x00\x01"
+
+    live_run.sandbox.remove()
+    assert sorted(_download(live_run).namelist()) == sorted(archive.namelist())
+
+
+@pytest.mark.docker
+def test_download_too_large_is_400(live_run: LiveRun, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(workspace_api, "DOWNLOAD_MAX_BYTES", 200)
+    response = live_run.api.get(f"/api/runs/{live_run.run_id}/download")
+    assert response.status_code == 400
+    assert "too large to download" in response.json()["detail"]
+
+
+@pytest.mark.docker
+def test_download_without_workspace_is_404(api: TestClient) -> None:
+    run_id = runs.create_run(RunCreate(idea="A command line calculator")).id
+    response = api.get(f"/api/runs/{run_id}/download")
+    assert response.status_code == 404
+    assert response.json() == {"detail": "This run has no workspace."}

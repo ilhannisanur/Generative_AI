@@ -18,6 +18,7 @@ All functions are blocking; async callers wrap them in `asyncio.to_thread`.
 from __future__ import annotations
 
 import base64
+import binascii
 import posixpath
 import re
 import shlex
@@ -46,6 +47,17 @@ CHANGED_PATHS_LIMIT_BYTES = 1024 * 1024
 MAX_TREE_ENTRIES = 5000
 TREE_LIMIT_BYTES = 2 * 1024 * 1024
 BINARY_SNIFF_BYTES = 8192
+ARCHIVE_TIMEOUT_S = 120
+# Folders left out of the download: version control, dependencies, caches and virtualenvs.
+ARCHIVE_SKIPPED_DIRS = (
+    *SKIPPED_DIRS,
+    "venv",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+)
+
+UNKNOWN_STEP = "This step does not exist in this run."
 
 GITIGNORE = """\
 __pycache__/
@@ -85,6 +97,23 @@ class WorkspaceRequestError(ValueError):
     file. The message is readable."""
 
 
+# Runs in the reader with the image's Python: walks /workspace without following symbolic
+# links and writes a zip to stdout, which needs no seekable output.
+_ZIP_SCRIPT = """\
+import os, sys, zipfile
+skipped = set(sys.argv[1:])
+with zipfile.ZipFile(sys.stdout.buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+    for root, dirs, files in os.walk("."):
+        dirs[:] = sorted(
+            d for d in dirs if d not in skipped and not os.path.islink(os.path.join(root, d))
+        )
+        for name in sorted(files):
+            path = os.path.join(root, name)
+            if os.path.isfile(path) and not os.path.islink(path):
+                archive.write(path, os.path.relpath(path, "."))
+"""
+
+
 def _run(sandbox: Sandbox, script: str, max_bytes: int) -> CommandResult:
     return sandbox.exec("set -u\n" + script, GIT_TIMEOUT_S, max_bytes)
 
@@ -98,7 +127,7 @@ def _fail(result: CommandResult, action: str) -> RuntimeError:
 
 def _commit_id(commit: str) -> str:
     if not _COMMIT_ID.fullmatch(commit):
-        raise WorkspaceNotFoundError(f"There is no step {commit!r} in this run.")
+        raise WorkspaceNotFoundError(UNKNOWN_STEP)
     return commit
 
 
@@ -158,7 +187,7 @@ def diff_since(sandbox: Sandbox, base_commit: str, max_bytes: int) -> str:
     )
     result = _run(sandbox, script, 2 * max_bytes)
     if result.exit_code == _EXIT_UNKNOWN_COMMIT:
-        raise WorkspaceNotFoundError(f"There is no step {base_commit!r} in this run.")
+        raise WorkspaceNotFoundError(UNKNOWN_STEP)
     if result.exit_code != 0:
         raise _fail(result, "diff the workspace")
     return result.stdout
@@ -230,7 +259,7 @@ def step_diff(client: DockerClient, run_id: str, commit: str, max_bytes: int) ->
     with _workspace_reader(client, run_id) as sandbox:
         header = _run(sandbox, check + f"git log -1 --format='%H%n%B' {commit_id}\n", 65536)
         if header.exit_code == _EXIT_UNKNOWN_COMMIT:
-            raise WorkspaceNotFoundError(f"There is no step {commit!r} in this run.")
+            raise WorkspaceNotFoundError(UNKNOWN_STEP)
         if header.exit_code != 0:
             raise _fail(header, "read the step")
         diff = _run(
@@ -318,3 +347,37 @@ def read_workspace_file(
         raise _fail(result, f"read {relative}")
     size_line, _, content = result.stdout.partition("\n")
     return FileContent(path=relative, content=content, truncated=int(size_line) > max_bytes)
+
+
+def archive_workspace(client: DockerClient, run_id: str, max_bytes: int) -> bytes:
+    """The workspace as a zip, without ARCHIVE_SKIPPED_DIRS and symbolic links.
+
+    Raises WorkspaceRequestError when the zip would be larger than `max_bytes`.
+    """
+    skipped = " ".join(shlex.quote(name) for name in ARCHIVE_SKIPPED_DIRS)
+    # head stops the zip one byte past the limit, so an oversized workspace is detected
+    # without sending all of it; base64 keeps the bytes intact through the text output.
+    script = (
+        "set -o pipefail\n"
+        f"python3 -c {shlex.quote(_ZIP_SCRIPT)} {skipped} | head -c {max_bytes + 1} | base64 -w0\n"
+    )
+    with _workspace_reader(client, run_id) as sandbox:
+        # Each output stream gets half of the cap; base64 needs 4 bytes for every 3.
+        result = sandbox.exec(
+            "set -u\n" + script, ARCHIVE_TIMEOUT_S, 2 * (4 * (max_bytes + 3) // 3 + 1024)
+        )
+    too_large = WorkspaceRequestError(
+        f"The workspace is larger than {max_bytes // (1024 * 1024)} MB zipped, too large "
+        "to download."
+    )
+    if result.truncated:
+        raise too_large
+    try:
+        archive = base64.b64decode(result.stdout, validate=True)
+    except binascii.Error as error:
+        raise _fail(result, "zip the workspace") from error
+    if len(archive) > max_bytes:
+        raise too_large  # head cut the zip, so python3 exited on a broken pipe
+    if result.exit_code != 0:
+        raise _fail(result, "zip the workspace")
+    return archive

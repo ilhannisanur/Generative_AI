@@ -74,6 +74,15 @@ def get_run(run_id: str) -> Run | None:
         return None if row is None else _to_run(row)
 
 
+def list_runs() -> list[Run]:
+    """Every run, newest first."""
+    with Session(get_engine()) as session:
+        rows = session.exec(
+            select(RunRow).order_by(col(RunRow.created_at).desc(), literal_column("rowid").desc())
+        )
+        return [_to_run(row) for row in rows]
+
+
 def get_run_detail(run_id: str) -> RunDetail | None:
     with Session(get_engine()) as session:
         row = session.get(RunRow, run_id)
