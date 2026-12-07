@@ -54,9 +54,10 @@ def test_missing_sandbox_image_is_503(monkeypatch: pytest.MonkeyPatch) -> None:
     def no_image(*args: object) -> None:
         raise docker.errors.ImageNotFound("No such image: devteam-sandbox:latest")
 
-    monkeypatch.setattr(docker, "from_env", FakeClient)
     monkeypatch.setattr(workspace_api, "list_tree", no_image)
     with TestClient(create_app()) as client:
+        # After startup, which uses the real Docker client to clean up.
+        monkeypatch.setattr(docker, "from_env", FakeClient)
         run_id = runs.create_run(RunCreate(idea="A command line calculator")).id
         response = client.get(f"/api/runs/{run_id}/files")
     assert response.status_code == 503

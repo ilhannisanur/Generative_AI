@@ -1,10 +1,13 @@
 """FastAPI application. Every HTTP and WebSocket route lives under /api."""
 
+import asyncio
+import contextlib
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
+import docker
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
@@ -15,7 +18,7 @@ from app.api import health, runs, workspace
 from app.config import get_settings
 from app.schemas import CONTRACT_MODELS
 from app.store.db import create_tables
-from app.store.runs import fail_interrupted_runs
+from app.store.runs import fail_interrupted_runs, get_run
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -26,6 +29,43 @@ UNEXPECTED_ERROR = (
 )
 
 
+# Label every sandbox and reader container carries; its value is the run's ID.
+RUN_LABEL = "devteam.run_id"
+
+
+def remove_leftover_containers(client: docker.DockerClient) -> list[str]:
+    """Removes the sandbox and reader containers of this database's runs, keeping their
+    workspace volumes. Returns the names of the removed containers.
+
+    Called at startup, after interrupted runs are failed: no run of this database is in
+    progress then, so any such container was left by a server that stopped mid-run.
+    Containers of runs this database does not know, such as another server's, are kept.
+    """
+    removed = []
+    for container in client.containers.list(all=True, filters={"label": RUN_LABEL}):
+        if get_run(container.labels[RUN_LABEL]) is None:
+            continue
+        with contextlib.suppress(docker.errors.NotFound):  # removed meanwhile
+            container.remove(force=True)
+            removed.append(container.name or container.id or "")
+    return removed
+
+
+async def _clean_up_containers() -> None:
+    try:
+        client = await asyncio.to_thread(docker.from_env)
+    except docker.errors.DockerException:
+        # The server still starts, and the health check tells the user Docker is missing.
+        logger.warning("Docker is not reachable, so leftover run containers were not removed")
+        return
+    try:
+        removed = await asyncio.to_thread(remove_leftover_containers, client)
+    finally:
+        client.close()
+    if removed:
+        logger.warning("Removed %d leftover run container(s): %s", len(removed), removed)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     create_tables()
@@ -34,6 +74,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         logger.warning(
             "Marked %d run(s) interrupted by the last shutdown as failed", len(interrupted)
         )
+    await _clean_up_containers()
     yield
 
 
