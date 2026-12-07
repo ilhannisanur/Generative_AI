@@ -10,17 +10,24 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from pydantic.json_schema import models_json_schema
 
-from app.api import health
+from app.api import health, runs
 from app.config import get_settings
 from app.schemas import CONTRACT_MODELS
 from app.store.db import create_tables
+from app.store.runs import fail_interrupted_runs
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     create_tables()
+    interrupted = await fail_interrupted_runs()
+    if interrupted:
+        logger.warning(
+            "Marked %d run(s) interrupted by the last shutdown as failed", len(interrupted)
+        )
     yield
 
 
@@ -57,6 +64,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
     app.include_router(health.router, prefix="/api")
+    app.include_router(runs.router, prefix="/api")
     app.openapi = lambda: _openapi_with_contracts(app)  # type: ignore[method-assign]
     return app
 
