@@ -13,23 +13,15 @@ Internal target for submission: **Dec 18, 18:00** (6 h buffer).
 
 | Owner | Workstream | Owns |
 |---|---|---|
-| **H1** | Agent brain | `backend/app/llm/`, `backend/app/agents/`, `backend/app/orchestrator/` |
-| **H2** | Execution & evaluation | `backend/app/sandbox/`, `backend/app/tools/`, `sandbox/`, `eval/` |
-| **H3** | Platform backend | `backend/app/api/`, `backend/app/store/`, `backend/app/main.py`, `docker-compose.yml`, `.github/` |
-| **H4** | Frontend & presentation | `frontend/`, demo script, slide deck |
+| **Life45** | Agent brain | `backend/app/llm/`, `backend/app/agents/`, `backend/app/orchestrator/` |
+| **emirulasozdag** | Execution & evaluation | `backend/app/sandbox/`, `backend/app/tools/`, `sandbox/`, `eval/` |
+| **ceydayildizz** | Platform backend | `backend/app/api/`, `backend/app/store/`, `backend/app/main.py`, `docker-compose.yml`, `.github/` |
+| **ilhannisanur** | Frontend & presentation | `frontend/`, demo script, slide deck |
 | All | Contracts, docs, report | `backend/app/schemas/`, `docs/` |
 
-Fill in names:
+Names are GitHub usernames. Teams submitter: to be chosen in issue #1.
 
-| Role | Name |
-|---|---|
-| H1 | |
-| H2 | |
-| H3 | |
-| H4 | |
-| Teams submitter | |
-
-**Critical path:** M0 contracts → M1 agent loop + sandbox → M2 orchestrator. H1 and H2 are on it; H3 and H4 take integration, testing, and review load off them during M1–M2.
+**Critical path:** M0 contracts → M1 agent loop + sandbox → M2 orchestrator. Life45 and emirulasozdag are on it; ceydayildizz and ilhannisanur take integration, testing, and review load off them during M1–M2.
 
 ## Timeline
 
@@ -44,10 +36,10 @@ Dec  7  8 | 9 10 11 | 12 13 14 | 15 16 | 17 18 | 19 ........ slot (Dec 21 – Ja
 | Owner | Work |
 |---|---|
 | All | Agree and merge `backend/app/schemas/` (see [ARCHITECTURE.md § Contracts](ARCHITECTURE.md#contracts-frozen-at-the-end-of-m0)); agree the team API budget; install Docker Desktop (WSL2), `uv`, Node 24 |
-| H1 | Verify Claude API access for every member (`ant auth login` or `ANTHROPIC_API_KEY`); spike one streamed tool call |
-| H2 | `sandbox/Dockerfile` builds; start/exec/stop a container from Python |
-| H3 | Backend scaffold (`uv`, FastAPI, health endpoint), SQLite setup, `docker-compose.yml`, CI workflow (ruff, mypy, pytest, `tsc`, `vite build`) |
-| H4 | Vite + React + TS scaffold, layout shell, OpenAPI type generation script |
+| Life45 | Verify Claude API access for every member (`ant auth login` or `ANTHROPIC_API_KEY`); spike one streamed tool call |
+| emirulasozdag | `sandbox/Dockerfile` builds; start/exec/stop a container from Python |
+| ceydayildizz | Backend scaffold (`uv`, FastAPI, health endpoint), SQLite setup, `docker-compose.yml`, CI workflow (ruff, mypy, pytest, `tsc`, `vite build`) |
+| ilhannisanur | Vite + React + TS scaffold, layout shell, OpenAPI type generation script |
 
 **Exit:** `docker compose up` serves the UI shell and the API health check; schemas PR merged; every member's environment runs the stack.
 
@@ -57,10 +49,10 @@ Dec  7  8 | 9 10 11 | 12 13 14 | 15 16 | 17 18 | 19 ........ slot (Dec 21 – Ja
 
 | Owner | Work |
 |---|---|
-| H1 | `run_agent()` tool loop: streaming, strict tools, input validation, parallel tool results, refusal and `max_tokens` handling, usage events; Engineer role prompt |
-| H2 | All file tools + `run_command` with path checks, byte caps, timeouts; workspace git init and per-step commit helper |
-| H3 | `POST /api/runs`, `GET /api/runs/{id}`, event store, `WS /api/runs/{id}/events` with replay from `seq` |
-| H4 | New-project page; run view with a live agent timeline from the WebSocket |
+| Life45 | `run_agent()` tool loop: streaming, strict tools, input validation, parallel tool results, refusal and `max_tokens` handling, usage events; Engineer role prompt |
+| emirulasozdag | All file tools + `run_command` with path checks, byte caps, timeouts; workspace git init and per-step commit helper |
+| ceydayildizz | `POST /api/runs`, `GET /api/runs/{id}`, event store, `WS /api/runs/{id}/events` with replay from `seq` |
+| ilhannisanur | New-project page; run view with a live agent timeline from the WebSocket |
 
 **Exit:** idea → a single Engineer agent builds files in the sandbox → visible live in the UI, end to end on `main`.
 
@@ -68,10 +60,10 @@ Dec  7  8 | 9 10 11 | 12 13 14 | 15 16 | 17 18 | 19 ........ slot (Dec 21 – Ja
 
 | Owner | Work |
 |---|---|
-| H1 | PM, Architect, QA, Reviewer prompts; orchestrator phases; DAG scheduler with parallel engineers and file ownership; fix loops; iteration cap; budget stop; gates |
-| H2 | Ownership enforcement in write tools; test-report parsing for pytest and npm; first 5 benchmark specs + hidden tests |
-| H3 | Approvals, answers, files, diff endpoints; run-state transitions persisted; cancel plumbing |
-| H4 | Phase stepper, approval and question dialogs, task board, file tree + code viewer + diff, tests panel, cost meter |
+| Life45 | PM, Architect, QA, Reviewer prompts; orchestrator phases; DAG scheduler with parallel engineers and file ownership; fix loops; iteration cap; budget stop; gates |
+| emirulasozdag | Ownership enforcement in write tools; test-report parsing for pytest and npm; first 5 benchmark specs + hidden tests |
+| ceydayildizz | Approvals, answers, files, diff endpoints; run-state transitions persisted; cancel plumbing |
+| ilhannisanur | Phase stepper, approval and question dialogs, task board, file tree + code viewer + diff, tests panel, cost meter |
 
 **Exit:** 3 benchmark specs finish green end to end through the UI.
 
@@ -79,10 +71,10 @@ Dec  7  8 | 9 10 11 | 12 13 14 | 15 16 | 17 18 | 19 ........ slot (Dec 21 – Ja
 
 | Owner | Work |
 |---|---|
-| H1 | Prompt tuning on failing benchmark cases; single-agent baseline mode for the ablation |
-| H2 | Remaining benchmark specs; `eval/run_eval.py` matrix; CSV + charts |
-| H3 | Cancel, download zip, run history endpoint; readable error states end to end |
-| H4 | Run history page; error and empty states; UI polish; capture screenshots for the report |
+| Life45 | Prompt tuning on failing benchmark cases; single-agent baseline mode for the ablation |
+| emirulasozdag | Remaining benchmark specs; `eval/run_eval.py` matrix; CSV + charts |
+| ceydayildizz | Cancel, download zip, run history endpoint; readable error states end to end |
+| ilhannisanur | Run history page; error and empty states; UI polish; capture screenshots for the report |
 | Stretch | Web-app scenario: expose one sandbox port as a preview in the UI |
 
 **Feature freeze: Dec 16, 20:00.** After it, only bug fixes merge.
@@ -94,8 +86,8 @@ Dec  7  8 | 9 10 11 | 12 13 14 | 15 16 | 17 18 | 19 ........ slot (Dec 21 – Ja
 | Owner | Work |
 |---|---|
 | All | Each person drafts the report section for their workstream by Dec 17, 20:00 |
-| H1 | Edits the whole report for consistency |
-| H4 | Builds the deck (≤15 slides) |
+| Life45 | Edits the whole report for consistency |
+| ilhannisanur | Builds the deck (≤15 slides) |
 | All | Review both on Dec 18 morning; submitter uploads by 18:00 |
 
 **Exit:** report and .pptx submitted on Teams.

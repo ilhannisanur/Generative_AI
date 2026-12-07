@@ -134,23 +134,23 @@ Libraries: TanStack Query for REST, a native WebSocket for events, Monaco for co
 
 ```
 backend/app/
-  main.py            FastAPI app, OpenAPI with all contracts   (H3)
-  config.py          settings from DEVTEAM_* env vars         (H3)
-  export_openapi.py  writes the OpenAPI document for the UI   (H3)
-  api/               HTTP + WebSocket routes                 (H3)
-  store/             SQLModel tables, event log              (H3)
+  main.py            FastAPI app, OpenAPI with all contracts   (ceydayildizz)
+  config.py          settings from DEVTEAM_* env vars         (ceydayildizz)
+  export_openapi.py  writes the OpenAPI document for the UI   (ceydayildizz)
+  api/               HTTP + WebSocket routes                 (ceydayildizz)
+  store/             SQLModel tables, event log              (ceydayildizz)
   schemas/           Pydantic contracts                      (all, frozen after M0)
-  orchestrator/      phases, scheduler, gates, budgets       (H1)
-  agents/            roles.py, prompts/*.md                  (H1)
-  llm/               Claude client, tool loop, access check  (H1)
-  tools/             agent tools                             (H2)
-  sandbox/           Docker container management             (H2)
+  orchestrator/      phases, scheduler, gates, budgets       (Life45)
+  agents/            roles.py, prompts/*.md                  (Life45)
+  llm/               Claude client, tool loop, access check  (Life45)
+  tools/             agent tools                             (emirulasozdag)
+  sandbox/           Docker container management             (emirulasozdag)
 backend/tests/
-frontend/src/{pages, components, api}                        (H4)
-sandbox/Dockerfile                                           (H2)
-eval/{specs, hidden_tests, run_eval.py}                      (H2)
+frontend/src/{pages, components, api}                        (ilhannisanur)
+sandbox/Dockerfile                                           (emirulasozdag)
+eval/{specs, hidden_tests, run_eval.py}                      (emirulasozdag)
 docs/{REQUIREMENTS.md, ARCHITECTURE.md, MILESTONES.md, adr/, report/, slides/}
-docker-compose.yml, .github/workflows/ci.yml                 (H3)
+docker-compose.yml, .github/workflows/ci.yml                 (ceydayildizz)
 CLAUDE.md, CONTRIBUTING.md
 ```
 

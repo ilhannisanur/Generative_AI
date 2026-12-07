@@ -12,10 +12,10 @@ This repo is a SENG 481 course project: a multi-agent "AI software development t
 | Path | Owner | Notes |
 |---|---|---|
 | `backend/app/schemas/` | all | Frozen contracts. Do not change unless the task says so explicitly. |
-| `backend/app/llm/`, `agents/`, `orchestrator/` | H1 | Claude tool loop, role prompts and config, phases and scheduler |
-| `backend/app/tools/`, `sandbox/`, `sandbox/Dockerfile`, `eval/` | H2 | Agent tools, Docker sandbox, benchmark |
-| `backend/app/api/`, `store/`, `main.py`, `config.py`, `export_openapi.py`, `docker-compose.yml`, `.github/` | H3 | HTTP/WS API, persistence, CI |
-| `frontend/` | H4 | React UI |
+| `backend/app/llm/`, `agents/`, `orchestrator/` | Life45 | Claude tool loop, role prompts and config, phases and scheduler |
+| `backend/app/tools/`, `sandbox/`, `sandbox/Dockerfile`, `eval/` | emirulasozdag | Agent tools, Docker sandbox, benchmark |
+| `backend/app/api/`, `store/`, `main.py`, `config.py`, `export_openapi.py`, `docker-compose.yml`, `.github/` | ceydayildizz | HTTP/WS API, persistence, CI |
+| `frontend/` | ilhannisanur | React UI |
 
 Only edit files inside the area your task belongs to. If the task needs a change elsewhere, stop and say so.
 
