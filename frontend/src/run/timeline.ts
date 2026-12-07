@@ -4,6 +4,7 @@ import type { RunEvent } from "../api/runs";
 import {
   type Agent,
   describeEvent,
+  describeStep,
   type EndStatus,
   type Note,
   type Phase,
@@ -26,6 +27,9 @@ export type Lane = {
   items: LaneItem[];
 };
 
+/** One saved set of changes, which the files panel can show. */
+export type Step = { key: number; commit: string; author: string; title: string; summary: string };
+
 export type Timeline = {
   lastSeq: number;
   phase: Phase | null;
@@ -36,6 +40,7 @@ export type Timeline = {
   lanes: Lane[];
   /** Events of the project as a whole, not of one agent. */
   log: NoteItem[];
+  steps: Step[];
 };
 
 export const EMPTY_TIMELINE: Timeline = {
@@ -47,6 +52,7 @@ export const EMPTY_TIMELINE: Timeline = {
   taskTitles: {},
   lanes: [],
   log: [],
+  steps: [],
 };
 
 const ROLE_ORDER: Agent["role"][] = ["pm", "architect", "engineer", "qa", "reviewer"];
@@ -67,6 +73,11 @@ function applyEvent(timeline: Timeline, event: RunEvent): Timeline {
   const note = describeEvent(event.payload, next.taskTitles);
   if (event.agent) next.lanes = applyToLanes(next.lanes, event.agent, event, note);
   else if (note) next.log = [...next.log, { kind: "note", key: event.seq, note }];
+  if (event.payload.type === "commit_created") {
+    const { commit, message } = event.payload;
+    const step = describeStep(message, event.agent ?? null, next.taskTitles);
+    next.steps = [...next.steps, { key: event.seq, commit, ...step }];
+  }
   if (next.end) next.lanes = next.lanes.map(stopLane);
   return next;
 }
