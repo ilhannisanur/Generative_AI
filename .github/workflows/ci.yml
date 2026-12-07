@@ -33,7 +33,7 @@ jobs:
       - working-directory: backend
         run: |
           uv sync --frozen
-          uv run pytest -m docker
+          uv run pytest -m "docker and not llm"
 
   frontend:
     runs-on: ubuntu-latest
