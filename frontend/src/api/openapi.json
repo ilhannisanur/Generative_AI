@@ -1744,6 +1744,27 @@
       }
     },
     "/api/runs": {
+      "get": {
+        "description": "Every run, newest first, for the run history.",
+        "operationId": "list_runs_api_runs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Run"
+                  },
+                  "title": "Response List Runs Api Runs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Runs"
+      },
       "post": {
         "description": "Creates a run and starts it.",
         "operationId": "create_run_api_runs_post",
@@ -1872,9 +1893,62 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Docker or the sandbox image is not available on the server"
           }
         },
         "summary": "Get Step Diff"
+      }
+    },
+    "/api/runs/{run_id}/download": {
+      "get": {
+        "description": "The run's workspace as a zip file, at most 64 MiB.",
+        "operationId": "download_workspace_api_runs__run_id__download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The workspace as a zip, without .git, dependencies and caches"
+          },
+          "400": {
+            "description": "The file cannot be shown, for example a binary file or a path outside the workspace"
+          },
+          "404": {
+            "description": "No such run, workspace, file or step"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Docker or the sandbox image is not available on the server"
+          }
+        },
+        "summary": "Download Workspace"
       }
     },
     "/api/runs/{run_id}/files": {
@@ -1922,6 +1996,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Docker or the sandbox image is not available on the server"
           }
         },
         "summary": "List Files"
@@ -1977,6 +2054,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Docker or the sandbox image is not available on the server"
           }
         },
         "summary": "Get File"

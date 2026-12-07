@@ -10,7 +10,7 @@ from app.store.events import stream_events
 
 router = APIRouter(prefix="/runs")
 
-RUN_NOT_FOUND = "There is no run with this ID."
+RUN_NOT_FOUND = "This run does not exist."
 # Application close code (4000-4999 range) sent when the run does not exist.
 WS_RUN_NOT_FOUND = 4404
 
@@ -21,6 +21,12 @@ async def create_run(body: RunCreate) -> Run:
     run = await asyncio.to_thread(runs.create_run, body)
     orchestrator.start_run(run.id)
     return run
+
+
+@router.get("")
+def list_runs() -> list[Run]:
+    """Every run, newest first, for the run history."""
+    return runs.list_runs()
 
 
 @router.get(

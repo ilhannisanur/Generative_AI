@@ -119,3 +119,11 @@ def test_saving_for_unknown_run_raises() -> None:
         runs.save_task("missing", _task("T1"))
     with pytest.raises(runs.RunNotFoundError):
         runs.save_artifact("missing", Review(verdict="approve", comments=[]))
+
+
+def test_list_runs_newest_first() -> None:
+    assert runs.list_runs() == []
+    ids = [_create() for _ in range(3)]
+    listed = runs.list_runs()
+    assert [run.id for run in listed] == ids[::-1]
+    assert listed[0] == runs.get_run(ids[-1])

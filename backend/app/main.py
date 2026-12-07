@@ -5,9 +5,10 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
+from fastapi.responses import JSONResponse
 from pydantic.json_schema import models_json_schema
 
 from app.api import health, runs, workspace
@@ -19,6 +20,11 @@ from app.store.runs import fail_interrupted_runs
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
 
+UNEXPECTED_ERROR = (
+    "Something went wrong on the server. Try again; if it keeps happening, the server log "
+    "has the details."
+)
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -29,6 +35,16 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
             "Marked %d run(s) interrupted by the last shutdown as failed", len(interrupted)
         )
     yield
+
+
+async def _unexpected_error(request: Request, error: Exception) -> JSONResponse:
+    """Any error a route did not turn into an HTTP error: the details go to the log, the
+    client gets a readable message and never a trace.
+
+    Starlette re-raises the error after this response is sent, so the server logs it too.
+    """
+    logger.error("Unexpected error on %s %s", request.method, request.url.path, exc_info=error)
+    return JSONResponse({"detail": UNEXPECTED_ERROR}, status_code=500)
 
 
 def _openapi_with_contracts(app: FastAPI) -> dict[str, Any]:
@@ -57,6 +73,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
         separate_input_output_schemas=False,
     )
+    app.add_exception_handler(Exception, _unexpected_error)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=get_settings().cors_origins,
