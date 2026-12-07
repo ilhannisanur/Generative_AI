@@ -8,6 +8,7 @@ import { createBrowserRouter, RouterProvider } from "react-router";
 
 import { Layout } from "./components/Layout";
 import { HomePage } from "./pages/HomePage";
+import { NewProjectPage } from "./pages/NewProjectPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 
 const queryClient = new QueryClient();
@@ -17,6 +18,7 @@ const router = createBrowserRouter([
     element: <Layout />,
     children: [
       { index: true, element: <HomePage /> },
+      { path: "new", element: <NewProjectPage /> },
       { path: "*", element: <NotFoundPage /> },
     ],
   },
