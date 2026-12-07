@@ -1846,6 +1846,189 @@
         "summary": "Get Run"
       }
     },
+    "/api/runs/{run_id}/answers": {
+      "post": {
+        "description": "Answers the PM's clarifying questions.",
+        "operationId": "answer_api_runs__run_id__answers_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswersRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "An answer is for a question that was not asked, or a question is answered twice"
+          },
+          "404": {
+            "description": "There is no run with this ID"
+          },
+          "409": {
+            "description": "The run is not waiting for answers to questions"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Answer"
+      }
+    },
+    "/api/runs/{run_id}/approvals": {
+      "post": {
+        "description": "Approves the open gate (spec, design or final), with the user's edit if they gave one.",
+        "operationId": "approve_api_runs__run_id__approvals_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "discriminator": {
+                  "mapping": {
+                    "design": "#/components/schemas/DesignApproval",
+                    "final": "#/components/schemas/FinalApproval",
+                    "spec": "#/components/schemas/SpecApproval"
+                  },
+                  "propertyName": "gate"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SpecApproval"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DesignApproval"
+                  },
+                  {
+                    "$ref": "#/components/schemas/FinalApproval"
+                  }
+                ],
+                "title": "Approval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The edited spec or design has problems; the message lists them"
+          },
+          "404": {
+            "description": "There is no run with this ID"
+          },
+          "409": {
+            "description": "The run is not waiting for this approval, or it has ended"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve"
+      }
+    },
+    "/api/runs/{run_id}/cancel": {
+      "post": {
+        "description": "Stops the run and returns it once it is recorded as cancelled.",
+        "operationId": "cancel_api_runs__run_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "There is no run with this ID"
+          },
+          "409": {
+            "description": "The run has already ended"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel"
+      }
+    },
     "/api/runs/{run_id}/diff/{commit}": {
       "get": {
         "description": "What one step changed. Diffs over 256 KiB keep their start and end.",

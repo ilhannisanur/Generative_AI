@@ -47,6 +47,20 @@ async def _unexpected_error(request: Request, error: Exception) -> JSONResponse:
     return JSONResponse({"detail": UNEXPECTED_ERROR}, status_code=500)
 
 
+def _without_null_defaults(schema: Any) -> Any:
+    """`schema` without `"default": null` entries, which FastAPI leaves out of the schemas
+    of request bodies."""
+    if isinstance(schema, dict):
+        return {
+            key: _without_null_defaults(value)
+            for key, value in schema.items()
+            if not (key == "default" and value is None)
+        }
+    if isinstance(schema, list):
+        return [_without_null_defaults(value) for value in schema]
+    return schema
+
+
 def _openapi_with_contracts(app: FastAPI) -> dict[str, Any]:
     """The OpenAPI document, with every contract model included under components."""
     if app.openapi_schema is not None:
@@ -59,7 +73,7 @@ def _openapi_with_contracts(app: FastAPI) -> dict[str, Any]:
     components = schema.setdefault("components", {}).setdefault("schemas", {})
     for name, definition in contracts["$defs"].items():
         existing = components.get(name)
-        if existing is not None and existing != definition:
+        if existing is not None and existing != _without_null_defaults(definition):
             raise RuntimeError(f"Contract schema {name!r} conflicts with a route schema")
         components[name] = definition
     app.openapi_schema = schema
