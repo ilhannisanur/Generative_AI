@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { Link } from "react-router";
 
 import { SystemCheck } from "../components/SystemCheck";
 
@@ -39,6 +40,9 @@ export function HomePage() {
           You approve the plan before any code is written, then watch each agent work. When the
           tests pass and the review is done, you get the finished project.
         </p>
+        <Link to="/new" className="button-primary">
+          Describe your program
+        </Link>
       </section>
 
       <section aria-labelledby="team-title">
