@@ -17,7 +17,9 @@ This repo is a SENG 481 course project: a multi-agent "AI software development t
 | `backend/app/api/`, `store/`, `main.py`, `config.py`, `export_openapi.py`, `docker-compose.yml`, `.github/` | ceydayildizz | HTTP/WS API, persistence, CI |
 | `frontend/` | ilhannisanur | React UI |
 
-Only edit files inside the area your task belongs to. If the task needs a change elsewhere, stop and say so.
+Some issues cross these areas, and then the issue's assignee owns the files listed under **Files** in that issue: #4 workspace git (`sandbox/workspace.py`, ceydayildizz), #10 PM/Architect/QA/Reviewer roles (`agents/`, ceydayildizz), #12 DAG scheduler (`orchestrator/scheduler.py`, emirulasozdag), #13 ownership checks in the write tools (`tools/`, ceydayildizz), #26 sandbox preview port (`sandbox/`, Life45). See [docs/MILESTONES.md § Team & ownership](docs/MILESTONES.md#team--ownership).
+
+Only edit files inside the area your task belongs to: the path table above, or the **Files** of the issue you are working on. If the task needs a change elsewhere, stop and say so.
 
 ## Commands
 
