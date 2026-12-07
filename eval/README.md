@@ -9,7 +9,7 @@ Small project specs for evaluating the agent team, each with hidden acceptance t
 | `reference/<name>/` | Hand-written solution. It passes its hidden suite, so a failing score means the agents failed, not the test. |
 | `score.py` | The scorer. |
 
-Specs: `csv_stats`, `lru_cache`, `markdown_to_html`, `todo_cli`, `url_shortener`.
+Specs: `csv_stats`, `expense_splitter`, `lru_cache`, `markdown_to_html`, `rate_limiter`, `tip_calculator_page` (a small web page: HTML checked with Python's parser, `tip.js` run in Node), `todo_cli`, `url_shortener`, `word_freq`.
 
 ## Scoring
 

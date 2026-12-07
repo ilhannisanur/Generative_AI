@@ -15,7 +15,17 @@ from app.sandbox.container import Sandbox, volume_name
 from app.tools import ToolContext, execute_tool
 
 EVAL_DIR = Path(__file__).resolve().parents[2] / "eval"
-SPECS = ["csv_stats", "lru_cache", "markdown_to_html", "todo_cli", "url_shortener"]
+SPECS = [
+    "csv_stats",
+    "expense_splitter",
+    "lru_cache",
+    "markdown_to_html",
+    "rate_limiter",
+    "tip_calculator_page",
+    "todo_cli",
+    "url_shortener",
+    "word_freq",
+]
 
 
 def _load_scorer() -> ModuleType:
@@ -33,7 +43,7 @@ def test_every_spec_has_hidden_tests_and_a_reference() -> None:
     assert scorer.spec_names() == SPECS
     for name in SPECS:
         assert list((EVAL_DIR / "hidden_tests" / name).glob("test_*.py")), name
-        assert list((EVAL_DIR / "reference" / name).glob("*.py")), name
+        assert any((EVAL_DIR / "reference" / name).iterdir()), name
 
 
 def test_unknown_spec_is_rejected() -> None:
