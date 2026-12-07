@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel
-from sqlalchemy import literal_column
+from sqlalchemy import literal_column, or_
 from sqlmodel import Session, col, select
 
 from app.schemas.artifacts import Design, Review, Spec, Task, TestReport
@@ -178,13 +178,19 @@ INTERRUPTED_REASON = "The server stopped while this run was in progress."
 
 
 async def fail_interrupted_runs() -> list[str]:
-    """Called on startup: a run that was active when the server stopped can never resume.
+    """Called on startup: a run that was working when the server stopped can never resume.
 
-    Returns the IDs of the runs it failed.
+    A run waiting at the final gate is left waiting: its work is done, and accepting it
+    needs no orchestrator. Returns the IDs of the runs it failed.
     """
     with Session(get_engine()) as session:
         run_ids = list(
-            session.exec(select(RunRow.id).where(col(RunRow.status).in_(ACTIVE_STATUSES)))
+            session.exec(
+                select(RunRow.id).where(
+                    col(RunRow.status).in_(ACTIVE_STATUSES),
+                    or_(col(RunRow.open_gate).is_(None), col(RunRow.open_gate) != "final"),
+                )
+            )
         )
     for run_id in run_ids:
         update_run(

@@ -4,6 +4,7 @@ import pytest
 
 from app.schemas.events import AgentRef, AgentTextDelta, Event, RunFailed, RunFinished
 from app.schemas.run import RunCreate
+from app.store import events as events_store
 from app.store import runs
 from app.store.db import create_tables
 from app.store.events import append_event, stream_events
@@ -100,13 +101,17 @@ async def test_interrupted_runs_fail_on_startup() -> None:
     active = _run_id()
     waiting = _run_id()
     runs.update_run(waiting, status="waiting_for_user", open_gate="spec")
+    asking = _run_id()
+    runs.update_run(asking, status="waiting_for_user")
+    accepting = _run_id()
+    runs.update_run(accepting, status="waiting_for_user", open_gate="final", phase="done")
     done = _run_id()
     runs.update_run(done, status="succeeded", phase="done")
 
     failed = await runs.fail_interrupted_runs()
 
-    assert sorted(failed) == sorted([active, waiting])
-    for run_id in (active, waiting):
+    assert sorted(failed) == sorted([active, waiting, asking])
+    for run_id in (active, waiting, asking):
         run = runs.get_run(run_id)
         assert run is not None
         assert run.status == "failed"
@@ -120,3 +125,8 @@ async def test_interrupted_runs_fail_on_startup() -> None:
     finished = runs.get_run(done)
     assert finished is not None
     assert finished.status == "succeeded"
+    # Its work is done; only the user's acceptance is missing, so it keeps waiting.
+    kept = runs.get_run(accepting)
+    assert kept is not None
+    assert (kept.status, kept.open_gate) == ("waiting_for_user", "final")
+    assert events_store._stored_after(accepting, 0) == []

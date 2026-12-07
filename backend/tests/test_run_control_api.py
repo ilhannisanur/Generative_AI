@@ -18,7 +18,9 @@ from app.orchestrator import run as orchestrator_run
 from app.orchestrator.run import NO_GATE, NO_QUESTIONS, RUN_OVER
 from app.schemas.artifacts import Spec
 from app.schemas.run import ClarifyingQuestion, GateKind, Run, RunCreate, SpecApproval
+from app.store import events as events_store
 from app.store import runs
+from app.store.db import create_tables
 
 SPEC = Spec(
     summary="A command line calculator that adds two numbers.",
@@ -185,3 +187,52 @@ def test_invalid_bodies_are_422(client: TestClient) -> None:
     run = _run(client)
     assert _post(client, run.id, "approvals", {"gate": "later"}).status_code == 422
     assert _post(client, run.id, "answers", {"answers": []}).status_code == 422
+
+
+def _finished_before_restart() -> str:
+    """A run that waited at the final gate when the server stopped."""
+    create_tables()
+    run_id = runs.create_run(RunCreate(idea="A command line calculator that adds numbers")).id
+    runs.update_run(run_id, phase="done", status="waiting_for_user", open_gate="final")
+    return run_id
+
+
+def _event_types(run_id: str) -> list[str]:
+    return [event.payload.type for event in events_store._stored_after(run_id, 0)]
+
+
+def test_final_gate_can_be_accepted_after_a_restart(client: TestClient) -> None:
+    run_id = _finished_before_restart()
+    with TestClient(create_app()) as restarted:
+        assert restarted.get(f"/api/runs/{run_id}").json()["status"] == "waiting_for_user"
+
+        wrong_gate = _post(restarted, run_id, "approvals", {"gate": "spec"})
+        assert wrong_gate.status_code == 409
+        assert wrong_gate.json() == {
+            "detail": "This run is waiting for your approval of the finished project, not of "
+            "the specification."
+        }
+
+        accepted = _post(restarted, run_id, "approvals", {"gate": "final"})
+        assert accepted.status_code == 200, accepted.text
+        assert accepted.json()["status"] == "succeeded"
+        assert accepted.json()["open_gate"] is None
+        assert accepted.json()["finished_at"] is not None
+
+        again = _post(restarted, run_id, "approvals", {"gate": "final"})
+        assert again.status_code == 409
+        assert again.json() == {"detail": NO_GATE}
+    assert _event_types(run_id) == ["gate_resolved", "run_finished"]
+
+
+def test_final_gate_can_be_cancelled_after_a_restart(client: TestClient) -> None:
+    run_id = _finished_before_restart()
+    with TestClient(create_app()) as restarted:
+        cancelled = _post(restarted, run_id, "cancel")
+        assert cancelled.status_code == 200, cancelled.text
+        assert cancelled.json()["status"] == "cancelled"
+
+        again = _post(restarted, run_id, "cancel")
+        assert again.status_code == 409
+        assert again.json() == {"detail": RUN_OVER}
+    assert _event_types(run_id) == ["run_finished"]

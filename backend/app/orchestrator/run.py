@@ -152,6 +152,10 @@ class _Control:
 # this also keeps a running run from being garbage collected.
 _runs: dict[str, _Control] = {}
 
+# Runs whose acceptance or cancellation after a restart is being recorded, so a second
+# request conflicts instead of recording the outcome twice.
+_settling: set[str] = set()
+
 
 # --- the API's entry points ----------------------------------------------------------------
 
@@ -211,14 +215,13 @@ async def resolve_gate(run_id: str, approval: ApprovalRequest) -> Run:
     edited spec or design has problems; the message lists them.
     """
     control = _runs.get(run_id)
-    if control is None or control.gate is None or control.approval is None:
+    if control is None:
+        return await _settle_after_restart(run_id, approval)
+    if control.gate is None or control.approval is None:
         await _require_run(run_id)
         raise RunConflictError(NO_GATE)
     if approval.gate != control.gate:
-        raise RunConflictError(
-            f"This run is waiting for your approval of the {GATE_NAMES[control.gate]}, not "
-            f"of the {GATE_NAMES[approval.gate]}."
-        )
+        raise RunConflictError(_wrong_gate(control.gate, approval.gate))
     edited: Spec | Design | None = None
     problem: str | None = None
     if isinstance(approval, SpecApproval) and approval.edited_spec is not None:
@@ -250,7 +253,9 @@ async def cancel_run(run_id: str) -> Run:
     already over.
     """
     control = _runs.get(run_id)
-    if control is None or control.task is None or control.task.done():
+    if control is None:
+        return await _settle_after_restart(run_id, None)
+    if control.task is None or control.task.done():
         await _require_run(run_id)
         raise RunConflictError(RUN_OVER)
     task = control.task
@@ -265,6 +270,50 @@ async def cancel_run(run_id: str) -> Run:
         await _record_cancelled(run_id, cost_usd=None)
         run = await _require_run(run_id)
     return run
+
+
+def _wrong_gate(open_gate: GateKind, requested: GateKind) -> str:
+    return (
+        f"This run is waiting for your approval of the {GATE_NAMES[open_gate]}, not of the "
+        f"{GATE_NAMES[requested]}."
+    )
+
+
+async def _settle_after_restart(run_id: str, approval: ApprovalRequest | None) -> Run:
+    """Accepts (with `approval`) or cancels (without) a run that has no orchestrator task.
+
+    That is only allowed for a run waiting at the final gate: after a server restart its
+    work is done, and only the user's answer is missing. Any other run without a task
+    has ended or is not running in this server, so the request conflicts.
+    """
+    over = NO_GATE if approval is not None else RUN_OVER
+    if run_id in _settling:
+        await _require_run(run_id)
+        raise RunConflictError(over)
+    _settling.add(run_id)  # claimed before any await, so a second call conflicts
+    try:
+        run = await _require_run(run_id)
+        if run.status != "waiting_for_user" or run.open_gate != "final":
+            raise RunConflictError(over)
+        if approval is None:
+            await _record_cancelled(run_id, cost_usd=None)
+        elif approval.gate != "final":
+            raise RunConflictError(_wrong_gate("final", approval.gate))
+        else:
+            await asyncio.to_thread(
+                runs.update_run,
+                run_id,
+                status="succeeded",
+                open_gate=None,
+                finished_at=utc_now(),
+            )
+            await append_event(
+                run_id, None, GateResolved(type="gate_resolved", gate="final", edited=False)
+            )
+            await append_event(run_id, None, RunFinished(type="run_finished", status="succeeded"))
+        return await _require_run(run_id)
+    finally:
+        _settling.discard(run_id)
 
 
 async def _require_run(run_id: str) -> Run:
