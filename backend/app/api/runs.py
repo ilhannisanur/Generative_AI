@@ -3,6 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect, status
 
+from app import orchestrator
 from app.schemas.run import Run, RunCreate, RunDetail
 from app.store import runs
 from app.store.events import stream_events
@@ -15,9 +16,11 @@ WS_RUN_NOT_FOUND = 4404
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-def create_run(body: RunCreate) -> Run:
-    """Creates a run."""
-    return runs.create_run(body)
+async def create_run(body: RunCreate) -> Run:
+    """Creates a run and starts it."""
+    run = await asyncio.to_thread(runs.create_run, body)
+    orchestrator.start_run(run.id)
+    return run
 
 
 @router.get(

@@ -35,7 +35,7 @@ export interface paths {
         put?: never;
         /**
          * Create Run
-         * @description Creates a run.
+         * @description Creates a run and starts it.
          */
         post: operations["create_run_api_runs_post"];
         delete?: never;
