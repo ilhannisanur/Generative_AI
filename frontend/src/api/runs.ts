@@ -4,6 +4,15 @@ import type { components } from "./schema";
 export type RunCreate = components["schemas"]["RunCreate"];
 export type RunDetail = components["schemas"]["RunDetail"];
 export type RunEvent = components["schemas"]["Event"];
+export type Spec = components["schemas"]["Spec"];
+export type Design = components["schemas"]["Design"];
+export type TaskPlan = components["schemas"]["TaskPlan"];
+export type Question = components["schemas"]["ClarifyingQuestion"];
+export type Answer = components["schemas"]["Answer"];
+export type Approval =
+  | components["schemas"]["SpecApproval"]
+  | components["schemas"]["DesignApproval"]
+  | components["schemas"]["FinalApproval"];
 export type Task = components["schemas"]["Task"];
 export type TestReport = components["schemas"]["TestReport"];
 export type TestFailure = components["schemas"]["TestFailure"];
@@ -37,6 +46,39 @@ export async function fetchRun(id: string): Promise<RunDetail | null> {
   if (data) return data;
   if (response.status === 404) return null;
   throw new Error(`Loading the run failed with status ${response.status}`);
+}
+
+/** The server did not take the user's approval or answers. */
+export class DecisionError extends Error {
+  /** The run no longer waits for this decision, or no longer exists. */
+  readonly outdated: boolean;
+  /** The edited plan or design breaks a rule. */
+  readonly rejected: boolean;
+  /** The proxy in front of the server got no answer from it. */
+  readonly unreachable: boolean;
+
+  constructor(status: number) {
+    super(`The server refused the decision with status ${status}`);
+    this.outdated = status === 409 || status === 404;
+    this.rejected = status === 400;
+    this.unreachable = status === 502 || status === 504;
+  }
+}
+
+export async function sendApproval(id: string, body: Approval): Promise<void> {
+  const { response } = await api.POST("/api/runs/{run_id}/approvals", {
+    params: { path: { run_id: id } },
+    body,
+  });
+  if (!response.ok) throw new DecisionError(response.status);
+}
+
+export async function sendAnswers(id: string, answers: Answer[]): Promise<void> {
+  const { response } = await api.POST("/api/runs/{run_id}/answers", {
+    params: { path: { run_id: id } },
+    body: { answers },
+  });
+  if (!response.ok) throw new DecisionError(response.status);
 }
 
 /** A project's files could not be read. The message is written for the user. */

@@ -7,9 +7,11 @@ import { AgentLane } from "../components/AgentLane";
 import { CostMeter } from "../components/CostMeter";
 import { FilesPanel } from "../components/FilesPanel";
 import { NoteView } from "../components/NoteView";
+import { PhaseStepper } from "../components/PhaseStepper";
 import { ReviewPanel } from "../components/ReviewPanel";
 import { TaskBoard } from "../components/TaskBoard";
 import { TestsPanel } from "../components/TestsPanel";
+import { UserRequestCard } from "../components/UserRequestCard";
 import { type Latest, type Timeline, upsertTask } from "../run/timeline";
 import { useRunEvents } from "../run/useRunEvents";
 import { ENDINGS, NOT_STARTED, PHASES, WAITING } from "../run/wording";
@@ -66,7 +68,7 @@ function runEnd(run: RunDetail, timeline: Timeline): Timeline["end"] {
 
 function statusText(timeline: Timeline, end: Timeline["end"]): string {
   if (end) return ENDINGS[end.status].status;
-  if (timeline.waiting) return WAITING[timeline.waiting];
+  if (timeline.waiting) return WAITING[timeline.waiting.kind];
   return timeline.phase ? PHASES[timeline.phase] : NOT_STARTED;
 }
 
@@ -116,6 +118,14 @@ function RunView({ run }: { run: RunDetail }) {
         </dl>
       </header>
 
+      <PhaseStepper
+        phase={timeline.phase ?? run.phase}
+        fixRound={Math.max(0, ...timeline.tasks.map((task) => task.iteration))}
+        // The first build counts as one of the rounds.
+        maxFixRounds={run.settings.max_iterations - 1}
+        end={end?.status ?? null}
+      />
+
       {connection === "reconnecting" && !end && (
         <p className="run-connection" role="status">
           The connection to the server was lost. Reconnecting…
@@ -123,6 +133,16 @@ function RunView({ run }: { run: RunDetail }) {
       )}
 
       {end && <Ending end={end} />}
+
+      {!end && timeline.waiting && (
+        <UserRequestCard
+          key={timeline.waiting.key}
+          runId={run.id}
+          request={timeline.waiting}
+          spec={timeline.spec}
+          design={timeline.design}
+        />
+      )}
 
       {timeline.log.length > 0 && (
         <section aria-labelledby="progress-title">

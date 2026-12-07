@@ -6,7 +6,7 @@ export type Payload = RunEvent["payload"];
 export type Agent = NonNullable<RunEvent["agent"]>;
 export type Phase = RunDetail["phase"];
 export type EndStatus = Exclude<RunDetail["status"], "running" | "waiting_for_user">;
-type Gate = NonNullable<RunDetail["open_gate"]>;
+export type Gate = NonNullable<RunDetail["open_gate"]>;
 export type Waiting = Gate | "answers";
 
 export type Tone = "neutral" | "good" | "bad";
@@ -61,11 +61,45 @@ export const PHASES: Record<Phase, string> = {
   done: "Finishing up",
 };
 
+/** The phases as steps of the whole project, in order. */
+export const STEPS: [Phase, string][] = [
+  ["spec", "Planning"],
+  ["design", "Designing"],
+  ["build", "Writing code"],
+  ["test", "Testing"],
+  ["review", "Reviewing"],
+  ["done", "Done"],
+];
+
 export const WAITING: Record<Waiting, string> = {
   spec: "Waiting for your approval of the plan",
   design: "Waiting for your approval of the design",
   final: "Waiting for you to accept the result",
   answers: "Waiting for your answers",
+};
+
+/** The card that asks the user to act. */
+export const REQUESTS: Record<Waiting, { title: string; text: string; action: string }> = {
+  answers: {
+    title: "The product manager has questions for you.",
+    text: "Your answers shape the plan. The team waits until you reply.",
+    action: "Answer the questions",
+  },
+  spec: {
+    title: "The plan is ready for you.",
+    text: "Read it, change what you like and approve it. Then the design starts.",
+    action: "Read the plan",
+  },
+  design: {
+    title: "The design is ready for you.",
+    text: "Read it, change what you like and approve it. Then the coding starts.",
+    action: "Read the design",
+  },
+  final: {
+    title: "Your project is ready.",
+    text: "The tests pass and the code is approved. Look through the results and files below, then accept the result.",
+    action: "Accept the result",
+  },
 };
 
 type Ending = { status: string; title: string; text: string; tone: Tone };

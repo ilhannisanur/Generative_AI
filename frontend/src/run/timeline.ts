@@ -1,15 +1,15 @@
 /** Folds a run's events into what the run page shows. */
 
-import type { Review, RunEvent, Task, TestReport } from "../api/runs";
+import type { Design, Question, Review, RunEvent, Spec, Task, TestReport } from "../api/runs";
 import {
   type Agent,
   describeEvent,
   describeStep,
   type EndStatus,
+  type Gate,
   type Note,
   type Phase,
   type ToolUse,
-  type Waiting,
 } from "./wording";
 
 /** `key` is the `seq` of the event that created the item. */
@@ -33,10 +33,19 @@ export type Step = { key: number; commit: string; author: string; title: string;
 /** The latest result of a kind. `stale`: fixes were started after it. */
 export type Latest<T> = { value: T; stale: boolean };
 
+/** What the run waits for the user to do. `key` is the `seq` of the event that asked for it. */
+export type UserRequest = { key: number } & (
+  | { kind: Gate }
+  | { kind: "answers"; questions: Question[] }
+);
+
 export type Timeline = {
   lastSeq: number;
   phase: Phase | null;
-  waiting: Waiting | null;
+  waiting: UserRequest | null;
+  /** As the team handed them in, without the user's changes. */
+  spec: Spec | null;
+  design: Design | null;
   costUsd: number;
   end: { status: EndStatus; reason: string | null } | null;
   taskTitles: Record<string, string>;
@@ -57,6 +66,8 @@ export const EMPTY_TIMELINE: Timeline = {
   lastSeq: 0,
   phase: null,
   waiting: null,
+  spec: null,
+  design: null,
   costUsd: 0,
   end: null,
   taskTitles: {},
@@ -109,7 +120,7 @@ function outdated<T>(latest: Latest<T> | null): Latest<T> | null {
   return latest && { ...latest, stale: true };
 }
 
-function runChanges(timeline: Timeline, { agent, payload }: RunEvent): Partial<Timeline> {
+function runChanges(timeline: Timeline, { seq, agent, payload }: RunEvent): Partial<Timeline> {
   const { taskTitles } = timeline;
   switch (payload.type) {
     case "phase_changed": {
@@ -127,17 +138,20 @@ function runChanges(timeline: Timeline, { agent, payload }: RunEvent): Partial<T
     case "review_submitted":
       return { review: { value: payload.review, stale: false } };
     case "gate_opened":
-      return { waiting: payload.gate };
+      return { waiting: { key: seq, kind: payload.gate } };
     case "questions_asked":
-      return { waiting: "answers" };
+      return { waiting: { key: seq, kind: "answers", questions: payload.questions } };
     case "gate_resolved":
     case "questions_answered":
       return { waiting: null };
     case "usage":
       return { costUsd: payload.run_cost_usd };
+    case "spec_submitted":
+      return { spec: payload.spec };
     case "design_submitted": {
-      const titles = payload.design.tasks.map((task) => [task.id, task.title]);
-      return { taskTitles: { ...taskTitles, ...Object.fromEntries(titles) } };
+      const { design } = payload;
+      const titles = design.tasks.map((task) => [task.id, task.title]);
+      return { design, taskTitles: { ...taskTitles, ...Object.fromEntries(titles) } };
     }
     case "task_updated":
       return {
