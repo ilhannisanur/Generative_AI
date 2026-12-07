@@ -1745,7 +1745,7 @@
     },
     "/api/runs": {
       "post": {
-        "description": "Creates a run.",
+        "description": "Creates a run and starts it.",
         "operationId": "create_run_api_runs_post",
         "requestBody": {
           "content": {

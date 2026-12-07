@@ -8,7 +8,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from app.agents.checks import check_design, check_review, check_spec, check_test_report
-from app.schemas.artifacts import Design, Review, Spec, TestReport
+from app.schemas.artifacts import Design, Review, Spec, TaskResult, TestReport
 from app.schemas.events import AgentRole
 
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
@@ -80,4 +80,13 @@ REVIEWER = Role(
     submit_tool="submit_review",
     effort="high",
     check_deliverable=check_review,
+)
+
+ENGINEER = Role(
+    name="engineer",
+    system_prompt=load_prompt("engineer"),
+    tools=("list_dir", "read_file", "write_file", "edit_file", "search", "run_command"),
+    deliverable=TaskResult,
+    submit_tool="submit_task_result",
+    effort="medium",
 )

@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from app import orchestrator
 from app.api.runs import RUN_NOT_FOUND, WS_RUN_NOT_FOUND
 from app.main import create_app
 from app.schemas.events import AgentRef, AgentTextDelta, EventPayload, RunFinished
@@ -18,7 +19,15 @@ IDEA = {"idea": "A command line todo list with add, list and done"}
 
 
 @pytest.fixture
-def client() -> Iterator[TestClient]:
+def started(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """IDs of the runs the API started. Runs are not executed: these tests cover the API."""
+    run_ids: list[str] = []
+    monkeypatch.setattr(orchestrator, "start_run", run_ids.append)
+    return run_ids
+
+
+@pytest.fixture
+def client(started: list[str]) -> Iterator[TestClient]:
     with TestClient(create_app()) as test_client:
         yield test_client
 
@@ -44,7 +53,7 @@ def _seqs(messages: list[dict[str, Any]]) -> list[int]:
     return [message["seq"] for message in messages]
 
 
-def test_create_and_get_run(client: TestClient) -> None:
+def test_create_and_get_run(client: TestClient, started: list[str]) -> None:
     response = client.post(
         "/api/runs",
         json={**IDEA, "constraints": "Python only", "settings": {"max_parallel_engineers": 1}},
@@ -56,6 +65,7 @@ def test_create_and_get_run(client: TestClient) -> None:
     assert run["constraints"] == "Python only"
     assert run["settings"]["max_parallel_engineers"] == 1
     assert run["settings"]["auto_approve"] is False
+    assert started == [run["id"]]
 
     detail = client.get(f"/api/runs/{run['id']}")
     assert detail.status_code == 200
@@ -69,10 +79,11 @@ def test_create_and_get_run(client: TestClient) -> None:
     }
 
 
-def test_create_rejects_invalid_body(client: TestClient) -> None:
+def test_create_rejects_invalid_body(client: TestClient, started: list[str]) -> None:
     assert client.post("/api/runs", json={"idea": "short"}).status_code == 422
     unknown_field = {**IDEA, "priority": "high"}
     assert client.post("/api/runs", json=unknown_field).status_code == 422
+    assert started == []
 
 
 def test_get_unknown_run_is_404(client: TestClient) -> None:
