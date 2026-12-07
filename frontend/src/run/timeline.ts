@@ -1,6 +1,6 @@
 /** Folds a run's events into what the run page shows. */
 
-import type { RunEvent } from "../api/runs";
+import type { Review, RunEvent, Task, TestReport } from "../api/runs";
 import {
   type Agent,
   describeEvent,
@@ -30,6 +30,9 @@ export type Lane = {
 /** One saved set of changes, which the files panel can show. */
 export type Step = { key: number; commit: string; author: string; title: string; summary: string };
 
+/** The latest result of a kind. `stale`: fixes were started after it. */
+export type Latest<T> = { value: T; stale: boolean };
+
 export type Timeline = {
   lastSeq: number;
   phase: Phase | null;
@@ -37,6 +40,13 @@ export type Timeline = {
   costUsd: number;
   end: { status: EndStatus; reason: string | null } | null;
   taskTitles: Record<string, string>;
+  /** In the order the tasks were planned. */
+  tasks: Task[];
+  /** The Engineer who took each task, by task ID. */
+  engineers: Record<string, Agent>;
+  /** The server's own test run, not what the tester reported. */
+  testReport: Latest<TestReport> | null;
+  review: Latest<Review> | null;
   lanes: Lane[];
   /** Events of the project as a whole, not of one agent. */
   log: NoteItem[];
@@ -50,6 +60,10 @@ export const EMPTY_TIMELINE: Timeline = {
   costUsd: 0,
   end: null,
   taskTitles: {},
+  tasks: [],
+  engineers: {},
+  testReport: null,
+  review: null,
   lanes: [],
   log: [],
   steps: [],
@@ -69,10 +83,14 @@ export function applyEvents(timeline: Timeline, events: RunEvent[]): Timeline {
 
 function applyEvent(timeline: Timeline, event: RunEvent): Timeline {
   if (event.seq <= timeline.lastSeq) return timeline;
-  const next = { ...timeline, ...runChanges(timeline, event.payload), lastSeq: event.seq };
+  const next = { ...timeline, ...runChanges(timeline, event), lastSeq: event.seq };
   const note = describeEvent(event.payload, next.taskTitles);
   if (event.agent) next.lanes = applyToLanes(next.lanes, event.agent, event, note);
-  else if (note) next.log = [...next.log, { kind: "note", key: event.seq, note }];
+  else if (note && event.payload.type !== "task_updated") {
+    // The task board and the tests panel show tasks and failures; the log keeps the headline.
+    const short = event.payload.type === "test_report_submitted" ? { ...note, details: [] } : note;
+    next.log = [...next.log, { kind: "note", key: event.seq, note: short }];
+  }
   if (event.payload.type === "commit_created") {
     const { commit, message } = event.payload;
     const step = describeStep(message, event.agent ?? null, next.taskTitles);
@@ -82,10 +100,32 @@ function applyEvent(timeline: Timeline, event: RunEvent): Timeline {
   return next;
 }
 
-function runChanges({ taskTitles }: Timeline, payload: RunEvent["payload"]): Partial<Timeline> {
+export function upsertTask(tasks: Task[], task: Task): Task[] {
+  if (!tasks.some(({ id }) => id === task.id)) return [...tasks, task];
+  return tasks.map((old) => (old.id === task.id ? task : old));
+}
+
+function outdated<T>(latest: Latest<T> | null): Latest<T> | null {
+  return latest && { ...latest, stale: true };
+}
+
+function runChanges(timeline: Timeline, { agent, payload }: RunEvent): Partial<Timeline> {
+  const { taskTitles } = timeline;
   switch (payload.type) {
-    case "phase_changed":
-      return { phase: payload.phase };
+    case "phase_changed": {
+      const { phase } = payload;
+      if (phase !== "build") return { phase };
+      // Building again means the team is fixing what these results found.
+      return { phase, testReport: outdated(timeline.testReport), review: outdated(timeline.review) };
+    }
+    case "agent_started":
+      if (!agent || payload.task_id === null) return {};
+      return { engineers: { ...timeline.engineers, [payload.task_id]: agent } };
+    case "test_report_submitted":
+      // The one with an agent is the tester's own claim; the server then runs the tests itself.
+      return agent ? {} : { testReport: { value: payload.report, stale: false } };
+    case "review_submitted":
+      return { review: { value: payload.review, stale: false } };
     case "gate_opened":
       return { waiting: payload.gate };
     case "questions_asked":
@@ -100,7 +140,10 @@ function runChanges({ taskTitles }: Timeline, payload: RunEvent["payload"]): Par
       return { taskTitles: { ...taskTitles, ...Object.fromEntries(titles) } };
     }
     case "task_updated":
-      return { taskTitles: { ...taskTitles, [payload.task.id]: payload.task.title } };
+      return {
+        taskTitles: { ...taskTitles, [payload.task.id]: payload.task.title },
+        tasks: upsertTask(timeline.tasks, payload.task),
+      };
     case "run_finished":
       return { end: { status: payload.status, reason: null } };
     case "run_failed":

@@ -1,18 +1,21 @@
 import { useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
 import { Link, useParams } from "react-router";
 
 import { fetchRun, type RunDetail } from "../api/runs";
 import { AgentLane } from "../components/AgentLane";
+import { CostMeter } from "../components/CostMeter";
 import { FilesPanel } from "../components/FilesPanel";
 import { NoteView } from "../components/NoteView";
-import type { Timeline } from "../run/timeline";
+import { ReviewPanel } from "../components/ReviewPanel";
+import { TaskBoard } from "../components/TaskBoard";
+import { TestsPanel } from "../components/TestsPanel";
+import { type Latest, type Timeline, upsertTask } from "../run/timeline";
 import { useRunEvents } from "../run/useRunEvents";
 import { ENDINGS, NOT_STARTED, PHASES, WAITING } from "../run/wording";
 
 // Longer ideas are cut in the heading; the full text opens below it.
 const HEADING_MAX = 140;
-
-const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
 export function RunPage() {
   const { id = "" } = useParams();
@@ -67,8 +70,34 @@ function statusText(timeline: Timeline, end: Timeline["end"]): string {
   return timeline.phase ? PHASES[timeline.phase] : NOT_STARTED;
 }
 
+/** The loaded run with what the events have changed since. */
+function useResults(run: RunDetail, timeline: Timeline) {
+  const tasks = useMemo(
+    () => timeline.tasks.reduce(upsertTask, run.tasks),
+    [run.tasks, timeline.tasks],
+  );
+  const taskTitles = useMemo(
+    () => Object.fromEntries(tasks.map((task) => [task.id, task.title])),
+    [tasks],
+  );
+  const testReport = useMemo(
+    () => timeline.testReport ?? loaded(run.test_report),
+    [run.test_report, timeline.testReport],
+  );
+  const review = useMemo(
+    () => timeline.review ?? loaded(run.review),
+    [run.review, timeline.review],
+  );
+  return { tasks, taskTitles, testReport, review };
+}
+
+function loaded<T>(value: T | null): Latest<T> | null {
+  return value === null ? null : { value, stale: false };
+}
+
 function RunView({ run }: { run: RunDetail }) {
   const { timeline, connection } = useRunEvents(run.id);
+  const { tasks, taskTitles, testReport, review } = useResults(run, timeline);
   if (connection === "missing") return <RunMissing />;
 
   const end = runEnd(run, timeline);
@@ -83,12 +112,7 @@ function RunView({ run }: { run: RunDetail }) {
             <dt>Status</dt>
             <dd role="status">{statusText(timeline, end)}</dd>
           </div>
-          <div>
-            <dt>Cost so far</dt>
-            <dd>
-              {dollars.format(cost)} of {dollars.format(run.settings.budget_usd)}
-            </dd>
-          </div>
+          <CostMeter cost={cost} budget={run.settings.budget_usd} />
         </dl>
       </header>
 
@@ -115,6 +139,13 @@ function RunView({ run }: { run: RunDetail }) {
         </section>
       )}
 
+      <section aria-labelledby="tasks-title">
+        <h2 id="tasks-title" className="section-title">
+          Tasks
+        </h2>
+        <TaskBoard tasks={tasks} engineers={timeline.engineers} ended={end !== null} />
+      </section>
+
       <section aria-labelledby="team-title">
         <h2 id="team-title" className="section-title">
           The team at work
@@ -133,6 +164,21 @@ function RunView({ run }: { run: RunDetail }) {
           </p>
         )}
       </section>
+
+      <div className="results">
+        <section aria-labelledby="tests-title">
+          <h2 id="tests-title" className="section-title">
+            Tests
+          </h2>
+          <TestsPanel latest={testReport} taskTitles={taskTitles} ended={end !== null} />
+        </section>
+        <section aria-labelledby="review-title">
+          <h2 id="review-title" className="section-title">
+            Code review
+          </h2>
+          <ReviewPanel latest={review} ended={end !== null} />
+        </section>
+      </div>
 
       <FilesPanel runId={run.id} steps={timeline.steps} ended={end !== null} />
     </div>

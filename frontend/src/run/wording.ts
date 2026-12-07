@@ -1,6 +1,6 @@
 /** The one place that turns run states, events and tools into words for the user. */
 
-import type { RunDetail, RunEvent } from "../api/runs";
+import type { Review, ReviewComment, RunDetail, RunEvent, Task, TestFailure } from "../api/runs";
 
 export type Payload = RunEvent["payload"];
 export type Agent = NonNullable<RunEvent["agent"]>;
@@ -96,20 +96,62 @@ const APPROVED: Record<Gate, { plain: string; edited: string }> = {
   final: { plain: "You accepted the result", edited: "You accepted the result" },
 };
 
-type TaskStatus = RunDetail["tasks"][number]["status"];
-const TASK_STATES: Record<TaskStatus, { text: string; tone: Tone }> = {
+export const TASK_STATES: Record<Task["status"], { text: string; tone: Tone }> = {
   pending: { text: "Up next", tone: "neutral" },
   in_progress: { text: "In progress", tone: "neutral" },
   done: { text: "Done", tone: "good" },
   failed: { text: "Not completed", tone: "bad" },
 };
 
-type Severity = NonNullable<RunDetail["review"]>["comments"][number]["severity"];
-const SEVERITIES: Record<Severity, string> = {
+/** Listed from the most to the least serious. */
+export const SEVERITIES: Record<ReviewComment["severity"], string> = {
   blocker: "Must fix",
   major: "Important",
   minor: "Minor",
 };
+
+export const VERDICTS: Record<Review["verdict"], Omit<Note, "details">> = {
+  approve: { text: "The code is approved", tone: "good" },
+  request_changes: { text: "The code needs changes", tone: "bad" },
+};
+
+const FIX_SOURCES: Record<Task["source"], string | null> = {
+  design: null,
+  test_failure: "From failing tests",
+  review: "From review",
+};
+
+/** Why a fix task exists. Null for the tasks of the design. */
+export function fixOrigin({ source, iteration }: Task): string | null {
+  const from = FIX_SOURCES[source];
+  return from === null ? null : `${from}, fix round ${iteration}`;
+}
+
+// The server reports a test command that failed as a whole under this name, and starts the
+// message with a line written for the agents.
+const WHOLE_RUN = "(test run)";
+const WHOLE_RUN_PROBLEMS: [RegExp, string][] = [
+  [/timed out/, "The tests took too long and were stopped."],
+  [/without writing a test report/, "The tests stopped before they could report any results."],
+  [/^No tests ran/, "No tests were found to run."],
+  [/although no test failed/, "The tests reported a problem although none of them failed."],
+];
+
+/** A failing test's name and what it printed. `isTest` is false when the whole run failed. */
+export function describeFailure({ test, message }: TestFailure): {
+  isTest: boolean;
+  name: string;
+  output: string;
+} {
+  if (test !== WHOLE_RUN) return { isTest: true, name: test, output: message.trim() };
+  const [first = "", ...rest] = message.split("\n");
+  const problem = WHOLE_RUN_PROBLEMS.find(([pattern]) => pattern.test(first));
+  return {
+    isTest: false,
+    name: problem ? problem[1] : "The tests couldn't run properly.",
+    output: rest.join("\n").trim(),
+  };
+}
 
 export function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -162,9 +204,7 @@ export function describeEvent(payload: Payload, taskTitles: Record<string, strin
         const place = line === null ? file : `${file} line ${line}`;
         return `${SEVERITIES[severity]}, ${place}: ${text}`;
       });
-      return verdict === "approve"
-        ? note("The code is approved", "good", details)
-        : note("The code needs changes", "bad", details);
+      return note(VERDICTS[verdict].text, VERDICTS[verdict].tone, details);
     }
     case "task_updated": {
       const state = TASK_STATES[payload.task.status];
@@ -257,7 +297,7 @@ function inputText(tool: ToolUse, field: string): string {
 }
 
 /** The path as the user knows it: relative to the project, not to the sandbox. */
-function projectPath(path: string): string {
+export function projectPath(path: string): string {
   if (path === "") return "";
   const relative = path.replace(/^\/workspace(\/|$)/, "").replace(/^\.\//, "");
   return relative === "" || relative === "." ? "the project folder" : relative;
