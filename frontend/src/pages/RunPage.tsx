@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router";
 
 import { fetchRun, type RunDetail } from "../api/runs";
 import { AgentLane } from "../components/AgentLane";
+import { FilesPanel } from "../components/FilesPanel";
 import { NoteView } from "../components/NoteView";
 import type { Timeline } from "../run/timeline";
 import { useRunEvents } from "../run/useRunEvents";
@@ -132,6 +133,8 @@ function RunView({ run }: { run: RunDetail }) {
           </p>
         )}
       </section>
+
+      <FilesPanel runId={run.id} steps={timeline.steps} ended={end !== null} />
     </div>
   );
 }

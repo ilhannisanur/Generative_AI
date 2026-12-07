@@ -5,6 +5,9 @@ export type RunCreate = components["schemas"]["RunCreate"];
 export type RunDetail = components["schemas"]["RunDetail"];
 export type RunEvent = components["schemas"]["Event"];
 export type ValidationIssue = components["schemas"]["ValidationError"];
+export type FileEntry = components["schemas"]["FileEntry"];
+export type FileContent = components["schemas"]["FileContent"];
+export type StepDiff = components["schemas"]["StepDiff"];
 
 /** The server refused the request. `issues` names the rejected fields, when it said which. */
 export class CreateRunError extends Error {
@@ -29,4 +32,47 @@ export async function fetchRun(id: string): Promise<RunDetail | null> {
   if (data) return data;
   if (response.status === 404) return null;
   throw new Error(`Loading the run failed with status ${response.status}`);
+}
+
+/** A project's files could not be read. The message is written for the user. */
+export class WorkspaceError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+/** The server explains refusals in readable text; other failures get a general sentence. */
+function workspaceError(error: unknown, response: Response): WorkspaceError {
+  const detail = (error as { detail?: unknown } | undefined)?.detail;
+  return new WorkspaceError(
+    typeof detail === "string" ? detail : "The server couldn't open the project files.",
+    response.status,
+  );
+}
+
+export async function fetchFiles(id: string): Promise<FileEntry[]> {
+  const { data, error, response } = await api.GET("/api/runs/{run_id}/files", {
+    params: { path: { run_id: id } },
+  });
+  if (data) return data;
+  throw workspaceError(error, response);
+}
+
+export async function fetchFile(id: string, path: string): Promise<FileContent> {
+  const { data, error, response } = await api.GET("/api/runs/{run_id}/files/{path}", {
+    params: { path: { run_id: id, path } },
+  });
+  if (data) return data;
+  throw workspaceError(error, response);
+}
+
+export async function fetchStepDiff(id: string, commit: string): Promise<StepDiff> {
+  const { data, error, response } = await api.GET("/api/runs/{run_id}/diff/{commit}", {
+    params: { path: { run_id: id, commit } },
+  });
+  if (data) return data;
+  throw workspaceError(error, response);
 }

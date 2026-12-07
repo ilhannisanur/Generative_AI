@@ -26,6 +26,24 @@ export function agentName({ role, instance }: Agent): string {
   return role === "engineer" || instance > 1 ? `${name} ${instance}` : name;
 }
 
+/** A saved step's author and name, from its commit message. The message may start with the
+ * author's role or a task ID, which the author line and the title make redundant. */
+export function describeStep(
+  message: string,
+  agent: Agent | null,
+  taskTitles: Record<string, string>,
+): { author: string; title: string; summary: string } {
+  const [first = "", ...rest] = message.split("\n");
+  const prefixes = [...Object.values(ROLES).map((role) => role.name), ...Object.keys(taskTitles)];
+  const prefix = prefixes.find((word) => first.startsWith(`${word}: `));
+  const title = prefix === undefined ? first : first.slice(prefix.length + 2);
+  return {
+    author: agent ? agentName(agent) : "The team",
+    title: title.charAt(0).toUpperCase() + title.slice(1),
+    summary: rest.join("\n").trim(),
+  };
+}
+
 export const NOT_STARTED = "Getting ready";
 
 export const PHASES: Record<Phase, string> = {
