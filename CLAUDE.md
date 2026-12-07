@@ -1,0 +1,55 @@
+# CLAUDE.md — instructions for coding agents on this repo
+
+This repo is a SENG 481 course project: a multi-agent "AI software development team". Read these before changing anything:
+
+- [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md): what the system must do
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): design, contracts, API, Claude API usage
+- [docs/MILESTONES.md](docs/MILESTONES.md): ownership and schedule
+- [CONTRIBUTING.md](CONTRIBUTING.md): branch, PR, and review rules
+
+## Module boundaries
+
+| Path | Owner | Notes |
+|---|---|---|
+| `backend/app/schemas/` | all | Frozen contracts. Do not change unless the task says so explicitly. |
+| `backend/app/llm/`, `agents/`, `orchestrator/` | H1 | Claude tool loop, role prompts and config, phases and scheduler |
+| `backend/app/tools/`, `sandbox/`, `sandbox/Dockerfile`, `eval/` | H2 | Agent tools, Docker sandbox, benchmark |
+| `backend/app/api/`, `store/`, `main.py`, `docker-compose.yml`, `.github/` | H3 | HTTP/WS API, persistence, CI |
+| `frontend/` | H4 | React UI |
+
+Only edit files inside the area your task belongs to. If the task needs a change elsewhere, stop and say so.
+
+## Commands
+
+Backend (from `backend/`):
+
+```
+uv sync
+uv run ruff check .
+uv run mypy app
+uv run pytest
+uv run fastapi dev app/main.py
+```
+
+Frontend (from `frontend/`):
+
+```
+npm install
+npm run typecheck
+npm run build
+npm run dev
+```
+
+Whole stack: `docker compose up --build`.
+
+## Rules
+
+- **No placeholders.** No stubs, mock implementations, hardcoded demo data, or `TODO`/`FIXME` markers. If something cannot be implemented correctly with the information available, stop and ask.
+- **Fail loudly.** Do not catch errors to return synthetic results. Propagate them; the orchestrator turns unrecoverable errors into a failed run with a readable reason.
+- **No over-abstraction.** No interfaces, base classes, factories, or registries for things with one implementation. Agent roles are data (`roles.py`) run by one `run_agent()` function.
+- **No backwards compatibility.** Breaking changes are free during development; delete old code instead of keeping it alongside new code.
+- **User-facing UI.** Never show internal IDs, enum values, stack traces, or error codes. Map every internal state to plain wording.
+- **Byte-cap unknown output.** Any command or tool output of unknown size is capped by bytes, both in your own shell commands and in the tools we give our agents.
+- **Claude API.** Follow [ARCHITECTURE.md § Claude API usage](docs/ARCHITECTURE.md#claude-api-usage): `claude-opus-5-5`, streaming, strict tools with `tool_choice` auto, append-only history, `stop_reason` checked before reading content.
+- **Secrets.** Never write API keys into code, tests, fixtures, logs, or the sandbox.
+- **Tests.** New backend logic comes with pytest tests. Tests that call the real Claude API or Docker are marked (`@pytest.mark.llm`, `@pytest.mark.docker`) so CI can run the rest without credentials.
