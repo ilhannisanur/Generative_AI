@@ -9,8 +9,9 @@ import docker
 import pytest
 
 from app.config import get_settings
+from app.llm.loop import ToolOutput
 from app.sandbox.container import Sandbox, volume_name
-from app.tools import OUTPUT_LIMIT_BYTES, ToolContext, ToolOutput, execute_tool, tool_definitions
+from app.tools import OUTPUT_LIMIT_BYTES, ToolContext, execute_tool, tool_definitions
 from app.tools.workspace import ToolError, cap_text, count_occurrences, workspace_path
 from tests.test_schemas import _object_schemas
 
@@ -60,12 +61,13 @@ def test_count_occurrences_counts_overlapping_matches() -> None:
     assert count_occurrences("abc", "x") == 0
 
 
-def test_tool_definitions_are_strict_and_byte_stable() -> None:
+def test_tool_definitions_are_strict_compatible_and_byte_stable() -> None:
     definitions = tool_definitions(ALL_TOOLS)
     assert [d["name"] for d in definitions] == ALL_TOOLS
     for definition in definitions:
-        assert definition["strict"] is True
-        for obj in _object_schemas(definition["input_schema"]):
+        assert set(definition) == {"name", "description", "input_schema"}
+        schema = dict(definition["input_schema"])
+        for obj in _object_schemas(schema):
             assert obj["additionalProperties"] is False, definition["name"]
             assert set(obj.get("required", [])) == set(obj["properties"]), definition["name"]
     assert json.dumps(definitions) == json.dumps(tool_definitions(ALL_TOOLS))

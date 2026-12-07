@@ -3,7 +3,6 @@
 from app.tools.workspace import (
     OUTPUT_LIMIT_BYTES,
     ToolContext,
-    ToolOutput,
     execute_tool,
     tool_definitions,
 )
@@ -11,7 +10,6 @@ from app.tools.workspace import (
 __all__ = [
     "OUTPUT_LIMIT_BYTES",
     "ToolContext",
-    "ToolOutput",
     "execute_tool",
     "tool_definitions",
 ]

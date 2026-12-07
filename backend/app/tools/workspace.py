@@ -21,8 +21,11 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from anthropic import transform_schema
+from anthropic.types.beta import BetaToolParam
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from app.llm.loop import ToolOutput
 from app.sandbox.container import WORKSPACE, CommandResult, Sandbox
 
 OUTPUT_LIMIT_BYTES = 16 * 1024
@@ -52,12 +55,6 @@ _EXIT_NOT_REGULAR = 96
 class ToolContext:
     sandbox: Sandbox
     owned_files: frozenset[str] | None  # None = no write restriction
-
-
-@dataclass(frozen=True)
-class ToolOutput:
-    text: str  # already byte-capped to OUTPUT_LIMIT_BYTES
-    is_error: bool
 
 
 class ToolError(Exception):
@@ -461,10 +458,11 @@ _TOOLS: dict[str, _Tool] = {
 }
 
 
-def tool_definitions(names: Sequence[str]) -> list[dict[str, Any]]:
-    """Strict Claude tool definitions for the named workspace tools, in the given order.
+def tool_definitions(names: Sequence[str]) -> list[BetaToolParam]:
+    """Claude tool definitions (name, description, input_schema) for the named tools.
 
-    The output is byte-stable across calls so it can be prompt-cached.
+    The output is byte-stable across calls so it can be prompt-cached. The agent loop adds
+    `strict` and `eager_input_streaming`.
     """
     unknown = [name for name in names if name not in _TOOLS]
     if unknown:
@@ -473,8 +471,7 @@ def tool_definitions(names: Sequence[str]) -> list[dict[str, Any]]:
         {
             "name": name,
             "description": _TOOLS[name].description,
-            "input_schema": _TOOLS[name].input_model.model_json_schema(),
-            "strict": True,
+            "input_schema": transform_schema(_TOOLS[name].input_model),
         }
         for name in names
     ]
