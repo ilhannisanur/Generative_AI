@@ -94,6 +94,30 @@ def _display(path: str) -> str:
     return posixpath.relpath(path, WORKSPACE)
 
 
+def _check_owned(ctx: ToolContext, path: str) -> None:
+    """Rejects a write to `path` (normalized by `workspace_path`) outside the task's files.
+
+    Owned files are normalized the same way, so `./a.py`, `a.py` and `/workspace/a.py`
+    are one file. Only write_file and edit_file are checked here; writes made through
+    run_command are caught after the task by comparing the changed paths.
+    """
+    if ctx.owned_files is None:
+        return
+    owned = {posixpath.normpath(posixpath.join(WORKSPACE, name)) for name in ctx.owned_files}
+    if path in owned:
+        return
+    if owned:
+        allowed = "Your task may only change these files: " + ", ".join(
+            sorted(_display(name) for name in owned)
+        )
+    else:
+        allowed = "Your task owns no files"
+    raise ToolError(
+        f"{_display(path)} is not one of your task's files. {allowed}. If other files need "
+        "changes, do not make them: describe them in the notes of your task result instead."
+    )
+
+
 def _path_script(path: str, body: str) -> str:
     """Shell script that resolves `path` physically into $p, rejects escapes, then runs body."""
     return (
@@ -304,6 +328,7 @@ async def _write_bytes(ctx: ToolContext, path: str, data: bytes) -> None:
 
 async def _write_file(args: WriteFileInput, ctx: ToolContext) -> ToolOutput:
     path = workspace_path(args.path)
+    _check_owned(ctx, path)
     data = args.content.encode("utf-8")
     await _write_bytes(ctx, path, data)
     return ToolOutput(f"Wrote {len(data)} bytes to {_display(path)}.", is_error=False)
@@ -320,6 +345,7 @@ def count_occurrences(text: str, needle: str) -> int:
 
 async def _edit_file(args: EditFileInput, ctx: ToolContext) -> ToolOutput:
     path = workspace_path(args.path)
+    _check_owned(ctx, path)
     name = _display(path)
     if not args.old_text:
         raise ToolError("old_text is empty. Give the exact text to replace.")
