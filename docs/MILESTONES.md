@@ -43,7 +43,7 @@ Dec  7  8 | 9 10 11 | 12 13 14 | 15 16 | 17 18 | 19 ........ slot (Dec 21 – Ja
 
 | Owner | Work |
 |---|---|
-| All | Agree and merge `backend/app/schemas/` (see [ARCHITECTURE.md § Contracts](ARCHITECTURE.md#contracts-frozen-at-the-end-of-m0)); agree the team API budget; install Docker Desktop (WSL2), `uv`, Node 20 |
+| All | Agree and merge `backend/app/schemas/` (see [ARCHITECTURE.md § Contracts](ARCHITECTURE.md#contracts-frozen-at-the-end-of-m0)); agree the team API budget; install Docker Desktop (WSL2), `uv`, Node 24 |
 | H1 | Verify Claude API access for every member (`ant auth login` or `ANTHROPIC_API_KEY`); spike one streamed tool call |
 | H2 | `sandbox/Dockerfile` builds; start/exec/stop a container from Python |
 | H3 | Backend scaffold (`uv`, FastAPI, health endpoint), SQLite setup, `docker-compose.yml`, CI workflow (ruff, mypy, pytest, `tsc`, `vite build`) |
@@ -51,13 +51,15 @@ Dec  7  8 | 9 10 11 | 12 13 14 | 15 16 | 17 18 | 19 ........ slot (Dec 21 – Ja
 
 **Exit:** `docker compose up` serves the UI shell and the API health check; schemas PR merged; every member's environment runs the stack.
 
+**Status (Dec 7):** the code side is done on `main`: contracts, backend scaffold with health check and SQLite tables, sandbox image and container manager (with tests), Claude access check (`uv run python -m app.llm.check_access`), frontend shell with generated API types, Docker Compose, CI. Still open, per person: review the contracts and raise objections before the freeze on Dec 8, agree the API budget, and have every member run `docker compose up --build` and the Claude access check on their own machine.
+
 ### M1 Walking skeleton — Dec 9–11
 
 | Owner | Work |
 |---|---|
 | H1 | `run_agent()` tool loop: streaming, strict tools, input validation, parallel tool results, refusal and `max_tokens` handling, usage events; Engineer role prompt |
 | H2 | All file tools + `run_command` with path checks, byte caps, timeouts; workspace git init and per-step commit helper |
-| H3 | `POST /runs`, `GET /runs/{id}`, event store, `WS /runs/{id}/events` with replay from `seq` |
+| H3 | `POST /api/runs`, `GET /api/runs/{id}`, event store, `WS /api/runs/{id}/events` with replay from `seq` |
 | H4 | New-project page; run view with a live agent timeline from the WebSocket |
 
 **Exit:** idea → a single Engineer agent builds files in the sandbox → visible live in the UI, end to end on `main`.

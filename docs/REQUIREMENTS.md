@@ -6,7 +6,7 @@ SENG 481 – Introduction to Generative AI, final project.
 
 The user describes a small software product in a few sentences. A team of specialised LLM agents (Product Manager, Architect, Engineers, QA, Reviewer) turns the description into a working, tested codebase. The user watches the agents work live in a web UI, approves key decisions, and downloads the result.
 
-The agents use generic tools only: file read/write/edit, search, and a shell inside a sandbox. They are therefore not tied to one programming language. The sandbox ships Python 3.12 and Node 20. The primary demo targets are small Python CLIs and libraries, because pytest makes success objectively visible. A small single-page web app is the secondary (stretch) scenario.
+The agents use generic tools only: file read/write/edit, search, and a shell inside a sandbox. They are therefore not tied to one programming language. The sandbox ships Python 3.12 and Node 24. The primary demo targets are small Python CLIs and libraries, because pytest makes success objectively visible. A small single-page web app is the secondary (stretch) scenario.
 
 ## Glossary
 
@@ -53,7 +53,7 @@ The agents use generic tools only: file read/write/edit, search, and a shell ins
 - Deploying generated projects to any hosting provider.
 - Multi-user accounts and authentication for the web UI (single local user).
 - Editing large existing codebases; runs start from an empty workspace.
-- Languages beyond what the sandbox image ships (Python 3.12, Node 20).
+- Languages beyond what the sandbox image ships (Python 3.12, Node 24).
 
 ## Acceptance for the course
 

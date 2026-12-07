@@ -1,0 +1,33 @@
+name: devteam
+
+services:
+  # Builds the image the backend starts one sandbox container from per run.
+  # The service itself exits immediately; it exists so `docker compose up --build` builds it.
+  sandbox-image:
+    build: ./sandbox
+    image: devteam-sandbox:latest
+    command: ["true"]
+
+  backend:
+    build: ./backend
+    env_file:
+      - path: ./backend/.env
+        required: false
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - devteam-data:/data
+    ports:
+      - "8000:8000"
+    depends_on:
+      sandbox-image:
+        condition: service_completed_successfully
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+
+volumes:
+  devteam-data:

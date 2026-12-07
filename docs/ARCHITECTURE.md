@@ -76,28 +76,33 @@ Every path argument is resolved and rejected if it escapes `/workspace`.
 
 ## Sandbox
 
-- Image `sandbox/Dockerfile`: Python 3.12, Node 20, git, a non-root user.
+- Image `sandbox/Dockerfile`: Python 3.12, Node 24, git, a non-root user.
 - One container per run, started at run creation and removed when the run ends.
-- Limits: CPU and memory caps, `pids_limit`, per-command timeout (default 120 s), the workspace volume as the only writable mount.
-- Network is enabled so agents can install packages from PyPI/npm. Commands run as the non-root user.
-- Managed from the backend with the `docker` Python SDK (`backend/app/sandbox/`).
+- Limits: CPU and memory caps, `pids_limit`, per-command timeout (default 120 s), all capabilities dropped, `no-new-privileges`.
+- Read-only root filesystem. The run's named volume `devteam-ws-<run id>` at `/workspace` is the only persistent writable location; `/tmp` and the home directory are small tmpfs mounts so `pip install --user` works. The volume outlives the container, so a finished run's files stay browsable.
+- Network is enabled so agents can install packages from PyPI/npm. Commands run as the non-root user `sandbox`.
+- Managed from the backend with the `docker` Python SDK (`backend/app/sandbox/container.py`). Under Docker Compose the backend reaches the host's Docker through the mounted socket.
 
 ## Contracts (frozen at the end of M0)
 
-All contracts live in `backend/app/schemas/` as Pydantic v2 models. The frontend generates its TypeScript types from the FastAPI OpenAPI document. After the freeze, a change needs a PR approved by every affected workstream owner (see [CONTRIBUTING.md](../CONTRIBUTING.md)).
+All contracts live in `backend/app/schemas/` as Pydantic v2 models: `artifacts.py` (agent deliverables), `run.py` (runs and API request/response models), `events.py`. Every contract model is published in the OpenAPI document even before a route uses it; the backend exports that document to `frontend/src/api/openapi.json` and the frontend generates `src/api/schema.ts` from it. CI fails if either file is out of date. After the freeze, a change needs a PR approved by every affected workstream owner (see [CONTRIBUTING.md](../CONTRIBUTING.md)).
+
+Agent deliverables forbid extra fields and have every field required (nullable where optional), because strict tool schemas need that; a test enforces it.
 
 | Model | Key fields |
 |---|---|
 | `Spec` | `summary`, `user_stories[]`, `acceptance_criteria[] {id, text}`, `out_of_scope[]` |
-| `Design` | `stack`, `file_tree[]`, `interfaces[] {module, description, signatures[]}`, `test_command`, `tasks[]` |
-| `Task` | `id`, `title`, `description`, `owned_files[]`, `depends_on[]`, `status`, `kind` (build or fix), `source` (design, test failure, or review comment) |
+| `Design` | `stack`, `file_tree[]`, `interfaces[] {module, description, signatures[]}`, `test_command`, `tasks[]` of `TaskPlan {id, title, description, owned_files[], depends_on[]}` |
+| `Task` | the `TaskPlan` fields plus `status` (pending, in progress, done, failed), `kind` (build or fix), `source` (design, test failure, or review), `iteration` |
 | `TaskResult` | `task_id`, `summary`, `files_changed[]`, `notes` |
 | `TestReport` | `command`, `exit_code`, `passed`, `failed`, `failures[] {test, message, related_task_ids[]}` |
-| `Review` | `verdict` (approve or request changes), `comments[] {file, line?, text, severity}` |
-| `Run` | `id`, `idea`, `constraints`, `settings {auto_approve, max_parallel_engineers, max_iterations, budget_usd}`, `phase`, `status`, `cost_usd`, `created_at`, `finished_at`, `failure_reason?` |
-| `Event` | `run_id`, `seq`, `timestamp`, `agent` (role and instance), `type`, `payload` |
+| `Review` | `verdict` (approve or request changes), `comments[] {file, line \| null, text, severity}` |
+| `Run` | `id`, `idea`, `constraints`, `settings {auto_approve, max_parallel_engineers, max_iterations, budget_usd}`, `phase`, `status`, `open_gate`, `cost_usd`, `created_at`, `finished_at`, `failure_reason` |
+| `RunDetail` | `Run` plus the current `spec`, `design`, `tasks[]`, `test_report`, `review` |
+| `Event` | `run_id`, `seq`, `timestamp`, `agent {role, instance} \| null`, `payload` (discriminated by `payload.type`) |
+| API models | `RunCreate`, `SpecApproval` / `DesignApproval` / `FinalApproval` (discriminated by `gate`), `AnswersRequest`, `FileEntry`, `FileContent`, `StepDiff`, `HealthStatus` |
 
-Event types: `phase_changed`, `agent_started`, `agent_text_delta`, `tool_call`, `tool_result`, `artifact_submitted`, `task_updated`, `commit_created`, `gate_opened`, `gate_resolved`, `question_asked`, `usage`, `run_finished`, `run_failed`.
+Event payload types: `phase_changed`, `agent_started`, `agent_finished`, `agent_text_delta`, `tool_call`, `tool_result`, `spec_submitted`, `design_submitted`, `task_result_submitted`, `test_report_submitted`, `review_submitted`, `task_updated`, `commit_created`, `gate_opened`, `gate_resolved`, `questions_asked`, `questions_answered`, `usage`, `run_finished`, `run_failed`.
 
 `phase`, `status` and event `type` are internal values. The UI maps each of them to user-facing wording (NFR-6).
 
@@ -105,16 +110,17 @@ Event types: `phase_changed`, `agent_started`, `agent_text_delta`, `tool_call`, 
 
 | Method & path | Purpose |
 |---|---|
-| `POST /runs` | Create and start a run |
-| `GET /runs` | Run history |
-| `GET /runs/{id}` | Run state, artifacts, tasks, cost |
-| `POST /runs/{id}/cancel` | Cancel a running run |
-| `POST /runs/{id}/approvals` | Resolve a gate (spec, design, or final): approve or submit an edited artifact |
-| `POST /runs/{id}/answers` | Answer the PM's clarifying questions |
-| `GET /runs/{id}/files` · `GET /runs/{id}/files/{path}` | Workspace tree and file content |
-| `GET /runs/{id}/diff/{commit}` | Diff of one agent step |
-| `GET /runs/{id}/download` | Workspace as a zip |
-| `WS /runs/{id}/events` | Event stream; replays stored events from `seq`, then streams live |
+| `GET /api/health` | Readiness of storage, Docker and the sandbox image; 503 when something is not ready |
+| `POST /api/runs` | Create and start a run |
+| `GET /api/runs` | Run history |
+| `GET /api/runs/{id}` | Run state, artifacts, tasks, cost |
+| `POST /api/runs/{id}/cancel` | Cancel a running run |
+| `POST /api/runs/{id}/approvals` | Resolve a gate (spec, design, or final): approve or submit an edited artifact |
+| `POST /api/runs/{id}/answers` | Answer the PM's clarifying questions |
+| `GET /api/runs/{id}/files` · `GET /api/runs/{id}/files/{path}` | Workspace tree and file content |
+| `GET /api/runs/{id}/diff/{commit}` | Diff of one agent step |
+| `GET /api/runs/{id}/download` | Workspace as a zip |
+| `WS /api/runs/{id}/events` | Event stream; replays stored events from `seq`, then streams live |
 
 ## Frontend (React + Vite + TypeScript)
 
@@ -128,13 +134,15 @@ Libraries: TanStack Query for REST, a native WebSocket for events, Monaco for co
 
 ```
 backend/app/
-  main.py            FastAPI app factory
+  main.py            FastAPI app, OpenAPI with all contracts   (H3)
+  config.py          settings from DEVTEAM_* env vars         (H3)
+  export_openapi.py  writes the OpenAPI document for the UI   (H3)
   api/               HTTP + WebSocket routes                 (H3)
   store/             SQLModel tables, event log              (H3)
   schemas/           Pydantic contracts                      (all, frozen after M0)
   orchestrator/      phases, scheduler, gates, budgets       (H1)
   agents/            roles.py, prompts/*.md                  (H1)
-  llm/               Claude tool loop, usage accounting      (H1)
+  llm/               Claude client, tool loop, access check  (H1)
   tools/             agent tools                             (H2)
   sandbox/           Docker container management             (H2)
 backend/tests/

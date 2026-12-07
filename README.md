@@ -6,6 +6,28 @@ Describe a small software product in a few sentences, and a team of LLM agents b
 
 Built with Python (FastAPI), React, Docker, and the Claude API.
 
+## Quick start
+
+Needs Docker Desktop (with WSL2 on Windows). For local development also `uv` and Node 24.
+
+1. Claude credentials: copy `backend/.env.example` to `backend/.env` and set `ANTHROPIC_API_KEY`. For running the backend directly you can use `ant auth login` instead.
+2. Start everything:
+
+   ```
+   docker compose up --build
+   ```
+
+3. Open http://localhost:8080. The "Your setup" panel shows whether storage, Docker and the sandbox are ready.
+
+Check your Claude access from `backend/`:
+
+```
+uv sync
+uv run python -m app.llm.check_access
+```
+
+More commands are in [CLAUDE.md](CLAUDE.md#commands).
+
 ## Documents
 
 | Document | Contents |
