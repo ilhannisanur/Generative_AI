@@ -89,7 +89,7 @@ def _docker_unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
     def from_env() -> docker.DockerClient:
         raise docker.errors.DockerException("Error while fetching server API version")
 
-    monkeypatch.setattr(orchestrator_run.docker, "from_env", from_env)
+    monkeypatch.setattr(docker, "from_env", from_env)
 
 
 def test_failure_sets_run_failed_with_readable_reason(
