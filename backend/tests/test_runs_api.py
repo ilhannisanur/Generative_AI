@@ -86,6 +86,16 @@ def test_create_rejects_invalid_body(client: TestClient, started: list[str]) -> 
     assert started == []
 
 
+def test_list_runs_newest_first(client: TestClient) -> None:
+    assert client.get("/api/runs").json() == []
+    first = client.post("/api/runs", json=IDEA).json()
+    second = client.post("/api/runs", json={**IDEA, "constraints": "Python only"}).json()
+
+    response = client.get("/api/runs")
+    assert response.status_code == 200
+    assert response.json() == [second, first]
+
+
 def test_get_unknown_run_is_404(client: TestClient) -> None:
     response = client.get("/api/runs/missing")
     assert response.status_code == 404
