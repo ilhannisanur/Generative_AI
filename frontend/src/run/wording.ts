@@ -26,19 +26,25 @@ export function agentName({ role, instance }: Agent): string {
   return role === "engineer" || instance > 1 ? `${name} ${instance}` : name;
 }
 
-/** A saved step's author and name, from its commit message. The message may start with the
- * author's role or a task ID, which the author line and the title make redundant. */
+/** A saved step's author and name, from its commit message. The server starts the message with
+ * a task ID (an Engineer's task) or with the author's role, and often names no agent, so the
+ * start says who did it and is left out of the title. */
 export function describeStep(
   message: string,
   agent: Agent | null,
   taskTitles: Record<string, string>,
 ): { author: string; title: string; summary: string } {
   const [first = "", ...rest] = message.split("\n");
-  const prefixes = [...Object.values(ROLES).map((role) => role.name), ...Object.keys(taskTitles)];
-  const prefix = prefixes.find((word) => first.startsWith(`${word}: `));
+  const authors: [string, Agent["role"]][] = [
+    ["Engineer", "engineer"],
+    ["QA", "qa"],
+    ...Object.keys(taskTitles).map((id): [string, Agent["role"]] => [id, "engineer"]),
+  ];
+  const [prefix, role] = authors.find(([word]) => first.startsWith(`${word}: `)) ?? [];
   const title = prefix === undefined ? first : first.slice(prefix.length + 2);
+  const author = agent ? agentName(agent) : role ? ROLES[role].name : "The team";
   return {
-    author: agent ? agentName(agent) : "The team",
+    author,
     title: title.charAt(0).toUpperCase() + title.slice(1),
     summary: rest.join("\n").trim(),
   };
