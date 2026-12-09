@@ -34,7 +34,7 @@ const TEAM = [
 export function HomePage() {
   return (
     <>
-      <section className="intro">
+      <section className="intro intro-hero">
         <h1>Describe a program. A team of AI agents builds and tests it.</h1>
         <p className="lede">
           You approve the plan before any code is written, then watch each agent work. When the

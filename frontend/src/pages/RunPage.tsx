@@ -119,20 +119,22 @@ function RunView({ run }: { run: RunDetail }) {
     <div className="run">
       <header className="run-header">
         <Idea run={run} />
-        <dl className="run-facts">
-          <div>
-            <dt>Status</dt>
-            <dd role="status">{statusText(timeline, end)}</dd>
-          </div>
-          <CostMeter cost={cost} budget={run.settings.budget_usd} />
-        </dl>
-        <RunActions
-          runId={run.id}
-          cancellable={end === null}
-          downloadable={timeline.steps.length > 0}
-          complete={end !== null || awaitingAcceptance}
-          awaitingAcceptance={awaitingAcceptance}
-        />
+        <div className="run-summary">
+          <dl className="run-facts">
+            <div>
+              <dt>Status</dt>
+              <dd role="status">{statusText(timeline, end)}</dd>
+            </div>
+            <CostMeter cost={cost} budget={run.settings.budget_usd} />
+          </dl>
+          <RunActions
+            runId={run.id}
+            cancellable={end === null}
+            downloadable={timeline.steps.length > 0}
+            complete={end !== null || awaitingAcceptance}
+            awaitingAcceptance={awaitingAcceptance}
+          />
+        </div>
       </header>
 
       <PhaseStepper
