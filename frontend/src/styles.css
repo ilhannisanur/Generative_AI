@@ -73,7 +73,10 @@ a {
 
 .topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 2rem;
   padding: 1rem clamp(1.25rem, 4vw, 3rem);
   border-bottom: 1px solid var(--rule);
   background: var(--surface);
@@ -87,6 +90,29 @@ a {
   font-size: var(--step-0);
   color: var(--ink);
   text-decoration: none;
+}
+
+.topnav {
+  display: flex;
+  gap: 1.5rem;
+  font-size: var(--step--1);
+  font-weight: 600;
+}
+
+.topnav a {
+  padding-block: 0.25rem;
+  color: var(--graphite);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+
+.topnav a:hover,
+.topnav a[aria-current="page"] {
+  color: var(--ink);
+}
+
+.topnav a[aria-current="page"] {
+  border-bottom-color: var(--ink);
 }
 
 /* Five stripes in the role colours: the team, in order. */
@@ -443,6 +469,105 @@ a {
   font-variant-numeric: tabular-nums;
 }
 
+.run-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.run-actions-failure {
+  order: 1;
+  flex-basis: 100%;
+}
+
+.button-danger {
+  font: inherit;
+  font-size: var(--step--1);
+  font-weight: 600;
+  color: var(--surface);
+  background: var(--problem);
+  border: 1px solid var(--problem);
+  border-radius: 0.5rem;
+  padding: 0.4rem 0.875rem;
+  cursor: pointer;
+}
+
+.button-danger:disabled {
+  opacity: 0.65;
+  cursor: progress;
+}
+
+.history {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+}
+
+.history h1 {
+  font-size: clamp(1.5rem, 1.2rem + 1.2vw, 2rem);
+  line-height: 1.2;
+  font-weight: 640;
+  letter-spacing: -0.01em;
+}
+
+.history-notice {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+}
+
+.history-scroll {
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 0.5rem;
+}
+
+.history-table {
+  width: 100%;
+  min-width: 40rem;
+  border-collapse: collapse;
+  font-size: var(--step--1);
+  font-variant-numeric: tabular-nums;
+}
+
+.history-table th,
+.history-table td {
+  padding: 0.75rem 1rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.history-table thead th {
+  font-weight: 600;
+  color: var(--graphite);
+}
+
+.history-table tbody tr {
+  border-top: 1px solid var(--rule);
+}
+
+.history-table tbody th {
+  width: 40%;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.history-table td:nth-child(n + 3) {
+  white-space: nowrap;
+}
+
+.history-outcome {
+  color: var(--tone);
+  font-weight: 560;
+}
+
+/* A squeezed column must not break the outcome in the middle of a word. */
+.history-table .history-outcome {
+  overflow-wrap: normal;
+}
+
 .run-connection {
   color: var(--attention);
   font-weight: 560;
@@ -461,6 +586,7 @@ a {
 }
 
 .ending,
+.history-outcome,
 .note,
 .verdict {
   --tone: var(--graphite);

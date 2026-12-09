@@ -140,7 +140,9 @@ function Changes({ runId, steps, ended, chosen, onChoose }: ChangesProps) {
   if (!step) {
     return (
       <p className="run-empty">
-        {ended ? "No changes were saved." : "Changes appear here after the first step is saved."}
+        {ended
+          ? "The project ended before any changes were saved."
+          : "Changes appear here after the first step is saved."}
       </p>
     );
   }

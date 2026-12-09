@@ -9,12 +9,20 @@ import { FilesPanel } from "../components/FilesPanel";
 import { NoteView } from "../components/NoteView";
 import { PhaseStepper } from "../components/PhaseStepper";
 import { ReviewPanel } from "../components/ReviewPanel";
+import { RunActions } from "../components/RunActions";
 import { TaskBoard } from "../components/TaskBoard";
 import { TestsPanel } from "../components/TestsPanel";
 import { UserRequestCard } from "../components/UserRequestCard";
 import { type Latest, type Timeline, upsertTask } from "../run/timeline";
 import { useRunEvents } from "../run/useRunEvents";
-import { ENDINGS, NOT_STARTED, PHASES, WAITING } from "../run/wording";
+import {
+  ENDINGS,
+  headline,
+  NOT_STARTED,
+  PHASES,
+  readableReason,
+  WAITING,
+} from "../run/wording";
 
 // Longer ideas are cut in the heading; the full text opens below it.
 const HEADING_MAX = 140;
@@ -52,7 +60,8 @@ function RunMissing() {
     <section className="intro">
       <h1>We couldn't find this project.</h1>
       <p className="lede">
-        <Link to="/new">Start a new project</Link>
+        The link may be wrong, or the project is no longer on the server.{" "}
+        <Link to="/runs">See your projects</Link> or <Link to="/new">start a new one</Link>.
       </p>
     </section>
   );
@@ -104,6 +113,7 @@ function RunView({ run }: { run: RunDetail }) {
 
   const end = runEnd(run, timeline);
   const cost = Math.max(run.cost_usd, timeline.costUsd);
+  const awaitingAcceptance = !end && timeline.waiting?.kind === "final";
 
   return (
     <div className="run">
@@ -116,6 +126,13 @@ function RunView({ run }: { run: RunDetail }) {
           </div>
           <CostMeter cost={cost} budget={run.settings.budget_usd} />
         </dl>
+        <RunActions
+          runId={run.id}
+          cancellable={end === null}
+          downloadable={timeline.steps.length > 0}
+          complete={end !== null || awaitingAcceptance}
+          awaitingAcceptance={awaitingAcceptance}
+        />
       </header>
 
       <PhaseStepper
@@ -126,9 +143,11 @@ function RunView({ run }: { run: RunDetail }) {
         end={end?.status ?? null}
       />
 
-      {connection === "reconnecting" && !end && (
+      {/* A finished run also needs the connection, until its story has been replayed. */}
+      {connection === "reconnecting" && !timeline.end && (
         <p className="run-connection" role="status">
-          The connection to the server was lost. Reconnecting…
+          The connection to the server was lost. Reconnecting… If this stays, check that the
+          server is running.
         </p>
       )}
 
@@ -179,7 +198,7 @@ function RunView({ run }: { run: RunDetail }) {
         ) : (
           <p className="run-empty">
             {timeline.end
-              ? "No one started working on this project."
+              ? "The project ended before anyone started working."
               : "The team's work appears here as soon as it starts."}
           </p>
         )}
@@ -206,9 +225,7 @@ function RunView({ run }: { run: RunDetail }) {
 }
 
 function Idea({ run }: { run: RunDetail }) {
-  const [firstLine = ""] = run.idea.split("\n", 1);
-  const heading =
-    firstLine.length > HEADING_MAX ? `${firstLine.slice(0, HEADING_MAX).trimEnd()}…` : firstLine;
+  const heading = headline(run.idea, HEADING_MAX);
   return (
     <div className="run-idea">
       <h1>{heading}</h1>
@@ -228,7 +245,12 @@ function Ending({ end }: { end: NonNullable<Timeline["end"]> }) {
   return (
     <section className={`ending ending-${ending.tone}`} role="status">
       <h2>{ending.title}</h2>
-      <p>{end.reason ?? ending.text}</p>
+      <p>{end.reason === null ? ending.text : readableReason(end.reason)}</p>
+      {end.status !== "succeeded" && (
+        <p>
+          <Link to="/new">Start a new project</Link>
+        </p>
+      )}
     </section>
   );
 }

@@ -2,6 +2,7 @@ import { api } from "./client";
 import type { components } from "./schema";
 
 export type RunCreate = components["schemas"]["RunCreate"];
+export type Run = components["schemas"]["Run"];
 export type RunDetail = components["schemas"]["RunDetail"];
 export type RunEvent = components["schemas"]["Event"];
 export type Spec = components["schemas"]["Spec"];
@@ -30,7 +31,7 @@ export class CreateRunError extends Error {
   }
 }
 
-export async function createRun(body: RunCreate): Promise<components["schemas"]["Run"]> {
+export async function createRun(body: RunCreate): Promise<Run> {
   const { data, error } = await api.POST("/api/runs", { body });
   if (data) return data;
   // Only a 422 lists the rejected fields; other errors may carry text, null or no body at all.
@@ -48,7 +49,14 @@ export async function fetchRun(id: string): Promise<RunDetail | null> {
   throw new Error(`Loading the run failed with status ${response.status}`);
 }
 
-/** The server did not take the user's approval or answers. */
+/** Every run, newest first. */
+export async function fetchRuns(): Promise<Run[]> {
+  const { data, response } = await api.GET("/api/runs");
+  if (data) return data;
+  throw new Error(`Loading the runs failed with status ${response.status}`);
+}
+
+/** The server did not take the user's approval, answers or cancellation. */
 export class DecisionError extends Error {
   /** The run no longer waits for this decision, or no longer exists. */
   readonly outdated: boolean;
@@ -77,6 +85,13 @@ export async function sendAnswers(id: string, answers: Answer[]): Promise<void> 
   const { response } = await api.POST("/api/runs/{run_id}/answers", {
     params: { path: { run_id: id } },
     body: { answers },
+  });
+  if (!response.ok) throw new DecisionError(response.status);
+}
+
+export async function cancelRun(id: string): Promise<void> {
+  const { response } = await api.POST("/api/runs/{run_id}/cancel", {
+    params: { path: { run_id: id } },
   });
   if (!response.ok) throw new DecisionError(response.status);
 }
@@ -122,4 +137,16 @@ export async function fetchStepDiff(id: string, commit: string): Promise<StepDif
   });
   if (data) return data;
   throw workspaceError(error, response);
+}
+
+/** The project as a zip file, with the name the server gave it. */
+export async function fetchArchive(id: string): Promise<{ archive: Blob; name: string }> {
+  const { data, error, response } = await api.GET("/api/runs/{run_id}/download", {
+    params: { path: { run_id: id } },
+    parseAs: "blob",
+  });
+  if (!response.ok || !data) throw workspaceError(error, response);
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const name = /filename="([^"]+)"/.exec(disposition)?.[1] ?? "project.zip";
+  return { archive: data, name };
 }
