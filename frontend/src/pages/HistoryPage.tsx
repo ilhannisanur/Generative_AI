@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 
 import { fetchRuns, type Run } from "../api/runs";
-import { formatCost, formatDuration, headline, outcome } from "../run/wording";
+import { ENDINGS, formatCost, formatDuration, headline, outcome } from "../run/wording";
 
 const HEADING_MAX = 90;
 // How often the list is read again while a project is still going.
@@ -69,26 +69,51 @@ function NoProjects() {
   );
 }
 
+/** Totals over every project in the list. */
+function Summary({ runs }: { runs: Run[] }) {
+  const finished = runs.filter((run) => run.status === "succeeded").length;
+  const spent = runs.reduce((total, run) => total + run.cost_usd, 0);
+  return (
+    <dl className="stats">
+      <div>
+        <dt>Projects</dt>
+        <dd>{runs.length}</dd>
+      </div>
+      <div>
+        <dt>{ENDINGS.succeeded.status}</dt>
+        <dd>{finished}</dd>
+      </div>
+      <div>
+        <dt>Total spent</dt>
+        <dd>{formatCost(spent)}</dd>
+      </div>
+    </dl>
+  );
+}
+
 function Projects({ runs }: { runs: Run[] }) {
   return (
-    <div className="history-scroll">
-      <table className="history-table">
-        <thead>
-          <tr>
-            <th scope="col">Project</th>
-            <th scope="col">Outcome</th>
-            <th scope="col">Duration</th>
-            <th scope="col">Cost</th>
-            <th scope="col">Started</th>
-          </tr>
-        </thead>
-        <tbody>
-          {runs.map((run) => (
-            <Row key={run.id} run={run} />
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <>
+      <Summary runs={runs} />
+      <div className="history-scroll">
+        <table className="history-table">
+          <thead>
+            <tr>
+              <th scope="col">Project</th>
+              <th scope="col">Outcome</th>
+              <th scope="col">Duration</th>
+              <th scope="col">Cost</th>
+              <th scope="col">Started</th>
+            </tr>
+          </thead>
+          <tbody>
+            {runs.map((run) => (
+              <Row key={run.id} run={run} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 
@@ -102,7 +127,9 @@ function Row({ run }: { run: Run }) {
       <th scope="row">
         <Link to={`/runs/${run.id}`}>{headline(run.idea, HEADING_MAX)}</Link>
       </th>
-      <td className={`note-${tone} history-outcome`}>{text}</td>
+      <td>
+        <span className={`note-${tone} history-outcome`}>{text}</span>
+      </td>
       <td>{finished ? duration : `${duration} so far`}</td>
       <td>{formatCost(run.cost_usd)}</td>
       <td>
