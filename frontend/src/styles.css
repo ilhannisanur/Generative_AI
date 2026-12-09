@@ -1,23 +1,25 @@
 :root {
-  --paper: #f3f5f7;
+  /* Cool greys around one petrol green; a little gold only as decoration, never for text. */
+  --paper: #f3f6f6;
   --surface: #ffffff;
-  --ink: #172033;
-  --graphite: #5b6475;
-  --rule: #d5dae1;
-  --focus: #1d6fa5;
+  --ink: #0e1e24;
+  --graphite: #4f5f64;
+  --rule: #d3dddf;
+  --field-rule: #879799;
+  --focus: #0b5d66;
+  --focus-hover: #08474e;
+  --gold: #c9a227;
 
-  --ok: #2f7d5b;
-  --attention: #a86a00;
-  --problem: #b42318;
+  --ok: #1f7a55;
+  --attention: #8f5c00;
+  --problem: #b3261e;
 
-  --role-pm: #6f47c6;
-  --role-architect: #1d6fa5;
-  --role-engineer: #0e7f78;
-  --role-qa: #b4531a;
-  --role-reviewer: #a3306b;
-
-  --ink-hover: #2c3852;
-  --field-rule: #b9c0cb;
+  /* Told apart from each other and from the petrol green of the buttons. */
+  --role-pm: #6b4fbb;
+  --role-architect: #2f68b0;
+  --role-engineer: #4d7c0f;
+  --role-qa: #a21caf;
+  --role-reviewer: #8a4b14;
 
   --font: "Instrument Sans Variable", system-ui, sans-serif;
   --step--1: 0.875rem;
@@ -33,7 +35,7 @@
   --radius-s: 0.375rem;
   --radius: 0.5rem;
   --radius-l: 0.75rem;
-  --shadow: 0 1px 2px rgb(23 32 51 / 6%);
+  --shadow: 0 1px 2px rgb(14 30 36 / 6%);
   --control-height: 2.5rem;
 
   color-scheme: light;
@@ -92,7 +94,7 @@ a {
   justify-content: space-between;
   gap: 0.75rem 2rem;
   padding: 0.875rem max(var(--gutter), calc((100% - var(--page-width)) / 2));
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 2px solid var(--gold);
   background: var(--surface);
 }
 
@@ -130,7 +132,7 @@ a {
 }
 
 .topnav a[aria-current="page"] {
-  border-bottom-color: var(--ink);
+  border-bottom-color: var(--focus);
 }
 
 /* Five stripes in the role colours: the team, in order. */
@@ -182,6 +184,17 @@ a {
   line-height: 1.1;
   letter-spacing: -0.02em;
   font-stretch: 92%;
+}
+
+/* A short gold rule under the home page title. */
+.intro-hero h1::after {
+  content: "";
+  display: block;
+  width: 3rem;
+  height: 0.1875rem;
+  margin-top: 1.25rem;
+  border-radius: 999px;
+  background: var(--gold);
 }
 
 .intro > .button-primary {
@@ -356,13 +369,13 @@ a {
 .button-primary {
   justify-self: start;
   color: var(--surface);
-  background: var(--ink);
-  border-color: var(--ink);
+  background: var(--focus);
+  border-color: var(--focus);
 }
 
 .button-primary:hover:not(:disabled) {
-  background: var(--ink-hover);
-  border-color: var(--ink-hover);
+  background: var(--focus-hover);
+  border-color: var(--focus-hover);
 }
 
 .button-danger {
@@ -479,7 +492,7 @@ a {
   width: 1.125rem;
   height: 1.125rem;
   margin: 0.2rem 0 0;
-  accent-color: var(--ink);
+  accent-color: var(--focus);
 }
 
 .toggle .field-hint {
@@ -840,7 +853,7 @@ body:has(dialog[open]) {
 }
 
 .dialog::backdrop {
-  background: rgb(23 32 51 / 55%);
+  background: rgb(14 30 36 / 55%);
 }
 
 .dialog-header,
@@ -946,7 +959,7 @@ body:has(dialog[open]) {
 .checks-field input {
   flex: none;
   margin: 0;
-  accent-color: var(--ink);
+  accent-color: var(--focus);
 }
 
 .edit-form .code-input,
@@ -1386,8 +1399,8 @@ body:has(dialog[open]) {
 
 .switch button[aria-pressed="true"] {
   color: var(--surface);
-  background: var(--ink);
-  border-color: var(--ink);
+  background: var(--focus);
+  border-color: var(--focus);
 }
 
 .browser {
