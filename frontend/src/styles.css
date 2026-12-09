@@ -231,12 +231,13 @@ a {
   margin-bottom: 1rem;
 }
 
-/* The team reads as one pipeline: a continuous bar split into role-coloured segments. */
+/* The team, in order: one card per role, each topped with its role colour. */
 .team {
   list-style: none;
   padding: 0;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 1rem;
   counter-reset: step;
 }
 
@@ -244,41 +245,82 @@ a {
   counter-increment: step;
   display: grid;
   align-content: start;
-  gap: 0.5rem;
-  padding: 1rem 1.25rem 0 0;
-  border-top: 0.375rem solid var(--role);
+  gap: 0.625rem;
+  padding: 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-top: 0.3125rem solid var(--role);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow);
 }
 
 .team-role {
-  font-size: var(--step-1);
-  font-weight: 620;
-  line-height: 1.2;
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+  font-size: var(--step-0);
+  font-weight: 650;
+  line-height: 1.25;
 }
 
 .team-role::before {
   content: counter(step);
-  display: block;
-  font-size: var(--step--1);
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  font-size: 0.8125rem;
   font-weight: 700;
   color: var(--role);
-  margin-bottom: 0.25rem;
+  /* Light enough that every role colour keeps 4.5:1 on it. */
+  background: color-mix(in srgb, var(--role) 8%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--role) 30%, transparent);
+  border-radius: 50%;
   font-variant-numeric: tabular-nums;
 }
 
 .team-duty {
   font-size: var(--step--1);
+  line-height: 1.55;
   color: var(--graphite);
-  max-width: 24ch;
+}
+
+/* Between a phone and a wide screen, each role is a row: its name beside its duty. */
+@media (max-width: 1060px) {
+  .team {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+
+  .team-member {
+    grid-template-columns: minmax(9rem, 14rem) minmax(0, 1fr);
+    align-items: center;
+    gap: 0.5rem 1.25rem;
+    padding: 1rem 1.25rem;
+    border-top-width: 1px;
+    border-top-color: var(--rule);
+    border-left: 0.3125rem solid var(--role);
+  }
+
+  .team-role {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+  }
+}
+
+@media (max-width: 560px) {
+  .team-member {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .system-check {
-  max-width: 40rem;
   padding: 1.5rem;
   background: var(--surface);
   border: 1px solid var(--rule);
   border-radius: var(--radius-l);
   display: grid;
-  gap: 0.75rem;
+  gap: 1rem;
   box-shadow: var(--shadow);
 }
 
@@ -291,42 +333,72 @@ a {
 
 .system-check-header h2 {
   font-size: var(--step-1);
-  font-weight: 620;
+  font-weight: 640;
 }
 
+/* The verdict on one tinted line, in the colour of how things stand. */
 .system-check-summary {
-  font-weight: 560;
+  --tone: var(--graphite);
+  padding: 0.625rem 0.875rem;
+  font-weight: 600;
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 8%, var(--surface));
+  border-left: 0.25rem solid var(--tone);
+  border-radius: var(--radius-s);
+}
+
+.system-check-ready .system-check-summary {
+  --tone: var(--ok);
+}
+
+.system-check-problem .system-check-summary {
+  --tone: var(--problem);
 }
 
 .system-check-help {
   color: var(--graphite);
 }
 
+/* One tile per check: side by side on a wide screen, stacked on a narrow one. */
 .checks {
   list-style: none;
   padding: 0;
   display: grid;
-  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 0.75rem;
 }
 
 .check {
   display: flex;
-  align-items: baseline;
-  gap: 0.625rem;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
   font-size: var(--step--1);
   color: var(--graphite);
+  background: var(--paper);
+  border-radius: var(--radius);
 }
 
+/* A tick or an exclamation mark in a small circle. */
 .check-dot {
   flex: none;
-  width: 0.625rem;
-  height: 0.625rem;
+  display: grid;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--surface);
   border-radius: 50%;
-  transform: translateY(-0.05rem);
 }
 
 .check-ok .check-dot {
   background: var(--ok);
+}
+
+.check-ok .check-dot::before {
+  content: "✓";
 }
 
 .check-problem {
@@ -335,6 +407,10 @@ a {
 
 .check-problem .check-dot {
   background: var(--problem);
+}
+
+.check-problem .check-dot::before {
+  content: "!";
 }
 
 /* All buttons share one size and shape; only their colours differ. */
@@ -774,6 +850,41 @@ a {
   }
 }
 
+/* No projects yet: one calm card with the team's colours and the way to start. */
+.history-empty {
+  justify-items: center;
+  gap: 1rem;
+  padding: clamp(2rem, 6vw, 3.5rem) 1.5rem;
+  text-align: center;
+  color: var(--graphite);
+  background: var(--surface);
+  border: 1px dashed var(--field-rule);
+  border-radius: var(--radius-l);
+}
+
+.history-empty::before {
+  content: "";
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--radius);
+  background: linear-gradient(
+    90deg,
+    var(--role-pm) 0 20%,
+    var(--role-architect) 20% 40%,
+    var(--role-engineer) 40% 60%,
+    var(--role-qa) 60% 80%,
+    var(--role-reviewer) 80% 100%
+  );
+}
+
+.history-empty p {
+  max-width: 28rem;
+}
+
+.history-empty .button-primary {
+  justify-self: center;
+}
+
 .history-scroll {
   overflow-x: auto;
   background: var(--surface);
@@ -1022,7 +1133,9 @@ body:has(dialog[open]) {
   color: var(--ink);
   background: var(--surface);
   border: 1px solid var(--rule);
+  border-top: 0.25rem solid var(--focus);
   border-radius: var(--radius-l);
+  box-shadow: 0 1.5rem 3rem rgb(14 30 36 / 24%);
 }
 
 .dialog[open] {
@@ -1041,7 +1154,7 @@ body:has(dialog[open]) {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
-  padding: 1rem 1.5rem;
+  padding: 1rem clamp(1rem, 4vw, 2rem);
 }
 
 .dialog-header {
@@ -1051,10 +1164,13 @@ body:has(dialog[open]) {
 
 .dialog-header h2 {
   font-size: var(--step-1);
+  line-height: 1.3;
   font-weight: 640;
+  letter-spacing: -0.005em;
 }
 
 .dialog-footer {
+  background: var(--paper);
   border-top: 1px solid var(--rule);
 }
 
@@ -1064,14 +1180,47 @@ body:has(dialog[open]) {
 
 .dialog-body {
   overflow-y: auto;
-  padding: 1.25rem 1.5rem;
+  padding: 1.5rem clamp(1rem, 4vw, 2rem) 2rem;
 }
 
 .edit-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 1.5rem;
+  gap: 1.25rem;
   overflow-wrap: anywhere;
+}
+
+/* While editing, each part of the plan or design is a card of its own. */
+.edit-form > .field,
+.edit-form > .group {
+  padding: 1rem 1.25rem 1.25rem;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-l);
+}
+
+.edit-form > .field > label,
+.edit-form > .group > legend {
+  font-size: var(--step-0);
+  font-weight: 650;
+}
+
+.edit-form > .group[data-invalid] {
+  border-color: var(--problem);
+}
+
+/* Floated, the legend sits inside the card instead of on its border. */
+.edit-form > .group > legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+}
+
+.edit-form > .field-hint {
+  padding: 0.75rem 1rem;
+  background: color-mix(in srgb, var(--focus) 6%, var(--surface));
+  border-left: 0.1875rem solid var(--focus);
+  border-radius: var(--radius-s);
 }
 
 /* Grows with its text, which makes the browser ignore the number of rows. */
@@ -1103,6 +1252,20 @@ body:has(dialog[open]) {
   justify-self: start;
 }
 
+/* Removing is a quiet action next to the text it removes; it turns red only on hover. */
+.row > .button-secondary,
+.edit-card > .button-secondary:last-child {
+  color: var(--graphite);
+  box-shadow: none;
+}
+
+.row > .button-secondary:hover:not(:disabled),
+.edit-card > .button-secondary:last-child:hover:not(:disabled) {
+  color: var(--problem);
+  background: color-mix(in srgb, var(--problem) 6%, var(--surface));
+  border-color: var(--problem);
+}
+
 .row {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
@@ -1113,13 +1276,36 @@ body:has(dialog[open]) {
   grid-column: 1 / -1;
 }
 
+/* On a phone the text keeps the full width and its Remove button goes under it. */
+@media (max-width: 560px) {
+  .edit-form > .field,
+  .edit-form > .group {
+    padding: 0.75rem 0.75rem 1rem;
+  }
+
+  .edit-card {
+    padding: 0.75rem;
+  }
+
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .row > .button-secondary {
+    justify-self: end;
+  }
+}
+
 .edit-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   padding: 1rem;
+  background: var(--surface);
   border: 1px solid var(--rule);
+  border-left: 0.1875rem solid var(--focus);
   border-radius: var(--radius);
+  box-shadow: var(--shadow);
 }
 
 .checks-field {
@@ -1153,10 +1339,12 @@ body:has(dialog[open]) {
   font-variant-ligatures: none;
 }
 
+/* The plan and the design read like a short document: a lead paragraph, then sections. */
 .document {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.75rem;
+  gap: 0.875rem;
+  line-height: 1.6;
 }
 
 .document p,
@@ -1165,49 +1353,228 @@ body:has(dialog[open]) {
   white-space: pre-wrap;
 }
 
+.document > p:first-child {
+  padding: 1rem 1.25rem;
+  font-size: 1.0625rem;
+  background: color-mix(in srgb, var(--focus) 6%, var(--surface));
+  border-left: 0.25rem solid var(--focus);
+  border-radius: var(--radius-s);
+}
+
 .document h3,
 .document h4 {
   margin: 0;
   font-size: var(--step-0);
+  line-height: 1.3;
   font-weight: 650;
 }
 
 .document h3 {
-  margin-top: 0.75rem;
+  margin-top: 1.25rem;
+  padding-bottom: 0.5rem;
+  font-size: var(--step-1);
+  border-bottom: 1px solid var(--rule);
 }
 
 .document h4 {
   font-size: var(--step--1);
 }
 
-.document > ul:not(.tree),
+.document > ul:not(.tree) {
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.document > ul:not(.tree) li::marker {
+  color: var(--focus);
+}
+
+.document > .document-muted {
+  color: var(--graphite);
+}
+
+.document > .document-muted li::marker {
+  color: var(--field-rule);
+}
+
+/* Each requirement is a numbered row, numbered like the steps of the guide. */
 .document > ol:not(.stages) {
-  padding-left: 1.5rem;
+  list-style: none;
+  padding: 0;
+  counter-reset: requirement;
+}
+
+.document > ol:not(.stages) li {
+  counter-increment: requirement;
+  display: grid;
+  grid-template-columns: 1.625rem minmax(0, 1fr);
+  gap: 0.75rem;
+  padding-block: 0.75rem;
+}
+
+.document > ol:not(.stages) li + li {
+  border-top: 1px solid var(--rule);
+}
+
+.document > ol:not(.stages) li::before {
+  content: counter(requirement);
+  display: grid;
+  place-items: center;
+  width: 1.625rem;
+  height: 1.625rem;
+  margin-top: 0.0625rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--focus);
+  background: color-mix(in srgb, var(--focus) 10%, var(--surface));
+  border-radius: 50%;
 }
 
 .document .output {
-  padding: 0.625rem 0.75rem;
+  padding: 0.75rem 1rem;
   background: var(--paper);
-  border-radius: var(--radius-s);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
 }
 
+/* The test command reads as a line typed into a terminal. */
+.document > .output:last-child {
+  color: #e6eeef;
+  background: var(--header);
+  border-color: var(--header);
+}
+
+/* Names, commands and values the agents put in backticks, as small grey chips. */
+.document p code,
+.document li code {
+  padding: 0.0625rem 0.3125rem;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 0.25rem;
+  overflow-wrap: anywhere;
+  /* A chip that breaks over two lines keeps its edges on both. */
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.document .output code {
+  padding: 0;
+  background: none;
+  border: none;
+}
+
+.document > .tree {
+  padding: 0.75rem 1rem;
+  font-family: "JetBrains Mono Variable", ui-monospace, monospace;
+  font-size: 0.8125rem;
+  line-height: 1.7;
+  font-variant-ligatures: none;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.document > .tree .tree {
+  margin-left: 0.375rem;
+  padding-left: 1rem;
+  border-left: 1px solid var(--field-rule);
+}
+
+.document-interface {
+  display: grid;
+  gap: 0.5rem;
+  padding: 1rem 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.document-interface h4 code {
+  font-size: var(--step--1);
+  color: var(--focus);
+}
+
+/* The steps of the work, as a line with one marker per step. */
 .stages,
 .stages ul {
   list-style: none;
   padding: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
+  gap: 1.25rem;
+}
+
+.stages {
+  position: relative;
+  padding-left: 1.75rem;
+}
+
+.stages::before {
+  content: "";
+  position: absolute;
+  top: 0.5rem;
+  bottom: 0.5rem;
+  left: 0.4375rem;
+  width: 2px;
+  background: var(--rule);
+}
+
+.stages > li {
+  position: relative;
+}
+
+.stages > li::before {
+  content: "";
+  position: absolute;
+  top: 0.25rem;
+  left: -1.75rem;
+  width: 0.875rem;
+  height: 0.875rem;
+  background: var(--surface);
+  border: 3px solid var(--focus);
+  border-radius: 50%;
 }
 
 .stages h4 {
-  margin-bottom: 0.375rem;
-  color: var(--graphite);
+  margin-bottom: 0.5rem;
+  font-size: 0.8125rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--focus);
 }
 
 .stages ul {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 0.75rem;
+}
+
+/* The tasks are read closely before approving, so they keep the size of the body text. */
+.stages .task {
   gap: 0.5rem;
+  padding: 1rem 1.25rem;
+  font-size: 0.9375rem;
+  line-height: 1.65;
+}
+
+.stages .task-title {
+  font-size: var(--step-0);
+  line-height: 1.35;
+}
+
+.stages .task-note {
+  font-size: var(--step--1);
+}
+
+@media (max-width: 560px) {
+  .stages {
+    padding-left: 1.25rem;
+  }
+
+  .stages > li::before {
+    left: -1.25rem;
+  }
 }
 
 .cost-bar {
@@ -1691,19 +2058,29 @@ body:has(dialog[open]) {
 .diff-file h4 {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 0 1rem;
+  gap: 0.25rem 1rem;
   margin: 0;
   padding: 0.5rem 1rem;
-  font-size: var(--step--1);
-  background: var(--paper);
+  font-family: "JetBrains Mono Variable", ui-monospace, monospace;
+  font-size: 0.8125rem;
+  font-variant-ligatures: none;
+  background: color-mix(in srgb, var(--focus) 5%, var(--surface));
   border-block: 1px solid var(--rule);
   overflow-wrap: anywhere;
 }
 
+/* How the file changed, as a small tag. */
 .diff-file h4 span {
-  font-weight: 400;
+  padding: 0.0625rem 0.5rem;
+  font-family: var(--font);
+  font-size: 0.75rem;
+  font-weight: 600;
   color: var(--graphite);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 999px;
 }
 
 .diff-scroll {
@@ -1719,19 +2096,27 @@ body:has(dialog[open]) {
 }
 
 .diff-lines td {
-  padding: 0 0.5rem;
+  padding: 0.0625rem 0.5rem;
+  line-height: 1.55;
   vertical-align: top;
 }
 
+/* The line numbers sit in a grey gutter, like in the code viewer. */
 .diff-number {
   width: 1%;
   text-align: right;
   color: var(--graphite);
+  background: #f8fafa;
   user-select: none;
+}
+
+.diff-number + .diff-number {
+  border-right: 1px solid var(--rule);
 }
 
 .diff-sign {
   width: 1%;
+  font-weight: 700;
   user-select: none;
 }
 
@@ -1740,16 +2125,41 @@ body:has(dialog[open]) {
 }
 
 .diff-add {
-  background: color-mix(in srgb, var(--ok) 14%, var(--surface));
+  background: color-mix(in srgb, var(--ok) 9%, var(--surface));
+}
+
+.diff-add .diff-number {
+  background: color-mix(in srgb, var(--ok) 16%, var(--surface));
+}
+
+.diff-add .diff-sign {
+  color: var(--ok);
 }
 
 .diff-remove {
-  background: color-mix(in srgb, var(--problem) 12%, var(--surface));
+  background: color-mix(in srgb, var(--problem) 7%, var(--surface));
 }
 
+.diff-remove .diff-number {
+  background: color-mix(in srgb, var(--problem) 13%, var(--surface));
+}
+
+.diff-remove .diff-sign {
+  color: var(--problem);
+}
+
+/* Where a group of changes starts in the file. */
 .diff-place {
   color: var(--graphite);
-  background: var(--paper);
+  background: color-mix(in srgb, var(--focus) 6%, var(--surface));
+}
+
+.diff-place td {
+  padding-block: 0.25rem;
+}
+
+.diff-place .diff-number {
+  background: color-mix(in srgb, var(--focus) 10%, var(--surface));
 }
 
 @media (max-width: 760px) {
@@ -1764,19 +2174,97 @@ body:has(dialog[open]) {
   }
 }
 
-@media (max-width: 760px) {
-  .team {
-    grid-template-columns: 1fr;
-    gap: 1.25rem;
-  }
+/* Grey bars in the shape of what is loading. They pulse gently, and stay still when the
+   reader asks for less motion. */
+.skeleton {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
 
-  .team-member {
-    border-top: none;
-    border-left: 0.375rem solid var(--role);
-    padding: 0 0 0 1rem;
-  }
+.skeleton-line {
+  display: block;
+  height: 0.875rem;
+  background: color-mix(in srgb, var(--graphite) 14%, var(--surface));
+  border-radius: var(--radius-s);
+}
 
-  .team-duty {
-    max-width: none;
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton-line {
+    animation: skeleton-pulse 1.4s ease-in-out infinite;
   }
+}
+
+@keyframes skeleton-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* A project: its title, then the summary card. */
+.skeleton-page .skeleton-line:first-of-type {
+  width: min(32rem, 80%);
+  height: 2.25rem;
+}
+
+.skeleton-page .skeleton-line:nth-of-type(2) {
+  width: min(20rem, 60%);
+}
+
+.skeleton-page .skeleton-line:last-of-type {
+  height: 5.5rem;
+  margin-top: 0.5rem;
+  border-radius: var(--radius-l);
+}
+
+/* The project list: rows on one card. */
+.skeleton-rows {
+  gap: 0;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow);
+}
+
+.skeleton-rows .skeleton-line {
+  height: 1rem;
+  margin: 1.25rem;
+}
+
+.skeleton-rows .skeleton-line:nth-of-type(even) {
+  width: 70%;
+}
+
+/* The file browser while its list loads. */
+.skeleton-panel {
+  align-content: start;
+  height: 34rem;
+  padding: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.skeleton-panel .skeleton-line:nth-of-type(odd),
+.skeleton-code .skeleton-line:nth-of-type(3n + 2) {
+  width: 60%;
+}
+
+.skeleton-panel .skeleton-line:nth-of-type(3n) {
+  width: 40%;
+}
+
+/* Lines of code while a file or a step's changes load. */
+.skeleton-code {
+  padding: 1rem;
+  gap: 0.625rem;
+}
+
+.skeleton-code .skeleton-line:nth-of-type(3n) {
+  width: 80%;
+}
+
+.skeleton-code .skeleton-line:nth-of-type(3n + 1) {
+  width: 45%;
 }

@@ -10,9 +10,11 @@ import { NoteView } from "../components/NoteView";
 import { PhaseStepper } from "../components/PhaseStepper";
 import { ReviewPanel } from "../components/ReviewPanel";
 import { RunActions } from "../components/RunActions";
+import { Skeleton } from "../components/Skeleton";
 import { TaskBoard } from "../components/TaskBoard";
 import { TestsPanel } from "../components/TestsPanel";
 import { UserRequestCard } from "../components/UserRequestCard";
+import { usePageTitle } from "../pageTitle";
 import { type Latest, type Timeline, upsertTask } from "../run/timeline";
 import { useRunEvents } from "../run/useRunEvents";
 import {
@@ -35,10 +37,13 @@ export function RunPage() {
     // The server runs on this machine, so being offline must not hold the request back.
     networkMode: "always",
   });
+  usePageTitle(run.data ? headline(run.data.idea, HEADING_MAX) : null);
 
   if (run.data) return <RunView key={id} run={run.data} />;
   if (run.data === null) return <RunMissing />;
-  if (run.isPending) return <p role="status">Loading your project…</p>;
+  if (run.isPending) {
+    return <Skeleton label="Loading your project…" lines={3} status className="skeleton-page" />;
+  }
   return (
     <section className="intro">
       <h1>We couldn't load this project.</h1>
