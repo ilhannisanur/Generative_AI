@@ -8,6 +8,8 @@ import { createRoot } from "react-dom/client";
 import { createBrowserRouter, RouterProvider } from "react-router";
 
 import { Layout } from "./components/Layout";
+import { ErrorPage } from "./pages/ErrorPage";
+import { HistoryPage } from "./pages/HistoryPage";
 import { HomePage } from "./pages/HomePage";
 import { NewProjectPage } from "./pages/NewProjectPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
@@ -19,10 +21,17 @@ const router = createBrowserRouter([
   {
     element: <Layout />,
     children: [
-      { index: true, element: <HomePage /> },
-      { path: "new", element: <NewProjectPage /> },
-      { path: "runs/:id", element: <RunPage /> },
-      { path: "*", element: <NotFoundPage /> },
+      {
+        // A page that breaks shows this inside the layout, never the router's technical report.
+        errorElement: <ErrorPage />,
+        children: [
+          { index: true, element: <HomePage /> },
+          { path: "new", element: <NewProjectPage /> },
+          { path: "runs", element: <HistoryPage /> },
+          { path: "runs/:id", element: <RunPage /> },
+          { path: "*", element: <NotFoundPage /> },
+        ],
+      },
     ],
   },
 ]);
