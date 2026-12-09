@@ -30,13 +30,26 @@ export function SystemCheck() {
   const health = useQuery({ queryKey: ["health"], queryFn: fetchHealth, retry: false });
 
   let summary: string;
+  // Colours the summary; the words say the same.
+  let look = "";
   if (health.isPending) summary = "Checking your setup…";
-  else if (health.isError) summary = "The server isn't responding.";
-  else if (CHECKS.every((check) => health.data[check.key])) summary = "Everything is ready.";
-  else summary = "Some things need your attention before the team can start.";
+  else if (health.isError) {
+    summary = "The server isn't responding.";
+    look = " system-check-problem";
+  } else if (CHECKS.every((check) => health.data[check.key])) {
+    summary = "Everything is ready.";
+    look = " system-check-ready";
+  } else {
+    summary = "Some things need your attention before the team can start.";
+    look = " system-check-problem";
+  }
 
   return (
-    <section className="system-check" aria-labelledby="system-check-title" aria-busy={health.isFetching}>
+    <section
+      className={`system-check${look}`}
+      aria-labelledby="system-check-title"
+      aria-busy={health.isFetching}
+    >
       <div className="system-check-header">
         <h2 id="system-check-title">Your setup</h2>
         <button

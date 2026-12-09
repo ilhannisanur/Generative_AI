@@ -1,8 +1,11 @@
 import { useEffect } from "react";
 import { useRouteError } from "react-router";
 
+import { usePageTitle } from "../pageTitle";
+
 /** Shown in place of a page that broke while being drawn. */
 export function ErrorPage() {
+  usePageTitle("Something went wrong");
   const error = useRouteError();
   // The details are for whoever debugs this, not for the reader.
   useEffect(() => console.error(error), [error]);

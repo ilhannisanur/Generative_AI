@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 
 import { fetchRuns, type Run } from "../api/runs";
+import { Skeleton } from "../components/Skeleton";
+import { usePageTitle } from "../pageTitle";
 import { ENDINGS, formatCost, formatDuration, headline, outcome } from "../run/wording";
 
 const HEADING_MAX = 90;
@@ -11,6 +13,7 @@ const REFRESH_MS = 5000;
 const dates = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
 
 export function HistoryPage() {
+  usePageTitle("Your projects");
   const runs = useQuery({
     queryKey: ["runs"],
     queryFn: fetchRuns,
@@ -52,7 +55,7 @@ export function HistoryPage() {
           {retry}
         </div>
       ) : (
-        <p role="status">Loading your projects…</p>
+        <Skeleton label="Loading your projects…" lines={4} status className="skeleton-rows" />
       )}
     </section>
   );
@@ -60,7 +63,7 @@ export function HistoryPage() {
 
 function NoProjects() {
   return (
-    <div className="history-notice">
+    <div className="history-notice history-empty">
       <p>You haven't started a project yet. Describe a program and the team will build it.</p>
       <Link to="/new" className="button-primary">
         Describe your program

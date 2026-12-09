@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import { Link } from "react-router";
 
 import { SystemCheck } from "../components/SystemCheck";
+import { usePageTitle } from "../pageTitle";
 
 const TEAM = [
   {
@@ -32,6 +33,7 @@ const TEAM = [
 ];
 
 export function HomePage() {
+  usePageTitle(null);
   return (
     <>
       <section className="intro intro-hero">

@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 
 import { createRun, CreateRunError } from "../api/runs";
+import { usePageTitle } from "../pageTitle";
 
 // The limits mirror RunCreate and RunSettings on the server.
 const IDEA_MIN = 10;
@@ -56,6 +57,7 @@ function focusFirst(errors: Errors) {
 }
 
 export function NewProjectPage() {
+  usePageTitle("New project");
   const navigate = useNavigate();
   const [idea, setIdea] = useState("");
   const [constraints, setConstraints] = useState("");
