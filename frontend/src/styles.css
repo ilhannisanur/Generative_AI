@@ -9,6 +9,8 @@
   --focus: #0b5d66;
   --focus-hover: #08474e;
   --gold: #c9a227;
+  --header: #0d3b42;
+  --header-text: #cad4d5;
 
   --ok: #1f7a55;
   --attention: #8f5c00;
@@ -87,15 +89,21 @@ a {
   min-height: 100vh;
 }
 
+/* A dark petrol band with a gold rule: the one strong surface on every page. */
 .topbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem 2rem;
-  padding: 0.875rem max(var(--gutter), calc((100% - var(--page-width)) / 2));
-  border-bottom: 2px solid var(--gold);
-  background: var(--surface);
+  padding: 1rem max(var(--gutter), calc((100% - var(--page-width)) / 2));
+  border-bottom: 3px solid var(--gold);
+  background: var(--header);
+}
+
+/* The petrol focus ring would vanish on the petrol band. */
+.topbar :focus-visible {
+  outline-color: var(--surface);
 }
 
 .wordmark {
@@ -104,35 +112,36 @@ a {
   gap: 0.625rem;
   font-weight: 650;
   font-size: var(--step-0);
-  color: var(--ink);
+  letter-spacing: 0.005em;
+  color: var(--surface);
   text-decoration: none;
 }
 
 .topnav {
   display: flex;
-  gap: 1.5rem;
+  gap: 1.75rem;
   font-size: var(--step--1);
   font-weight: 600;
 }
 
 .topnav a {
   padding-block: 0.25rem;
-  color: var(--graphite);
+  color: var(--header-text);
   text-decoration: none;
   border-bottom: 2px solid transparent;
 }
 
 .topnav a:hover,
 .topnav a[aria-current="page"] {
-  color: var(--ink);
+  color: var(--surface);
 }
 
 .topnav a:hover:not([aria-current="page"]) {
-  border-bottom-color: var(--rule);
+  border-bottom-color: color-mix(in srgb, var(--surface) 40%, transparent);
 }
 
 .topnav a[aria-current="page"] {
-  border-bottom-color: var(--focus);
+  border-bottom-color: var(--gold);
 }
 
 /* Five stripes in the role colours: the team, in order. */
@@ -148,6 +157,7 @@ a {
     var(--role-qa) 60% 80%,
     var(--role-reviewer) 80% 100%
   );
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 25%);
 }
 
 .page {
@@ -402,10 +412,28 @@ a {
   }
 }
 
+/* The form sits on one card, with the options set apart from what the user writes. */
 .project-form {
-  max-width: 40rem;
+  max-width: 44rem;
   display: grid;
   gap: 1.5rem;
+  padding: clamp(1.25rem, 4vw, 2rem);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow);
+}
+
+.project-form > .toggle {
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--rule);
+}
+
+.project-form > .button-primary {
+  min-height: 3rem;
+  margin-top: 0.25rem;
+  padding-inline: 1.75rem;
+  font-size: var(--step-0);
 }
 
 .field {
@@ -501,7 +529,12 @@ a {
 }
 
 .advanced summary {
+  width: fit-content;
   cursor: pointer;
+}
+
+.advanced summary:hover {
+  color: var(--focus);
 }
 
 .advanced-body {
@@ -612,7 +645,7 @@ a {
   overflow-x: auto;
   background: var(--surface);
   border: 1px solid var(--rule);
-  border-radius: var(--radius);
+  border-radius: var(--radius-l);
   box-shadow: var(--shadow);
 }
 
@@ -626,23 +659,28 @@ a {
 
 .history-table th,
 .history-table td {
-  padding: 0.75rem 1rem;
+  padding: 1rem 1.25rem;
   text-align: left;
-  vertical-align: top;
+  vertical-align: middle;
 }
 
 .history-table thead th {
-  font-weight: 600;
+  padding-block: 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--graphite);
-  background: color-mix(in srgb, var(--paper) 60%, var(--surface));
+  background: color-mix(in srgb, var(--focus) 6%, var(--surface));
+  border-bottom: 1px solid var(--rule);
 }
 
-.history-table tbody tr {
+.history-table tbody tr + tr {
   border-top: 1px solid var(--rule);
 }
 
 .history-table tbody tr:hover {
-  background: color-mix(in srgb, var(--paper) 60%, var(--surface));
+  background: color-mix(in srgb, var(--focus) 3%, var(--surface));
 }
 
 .history-table tbody th {
@@ -651,36 +689,44 @@ a {
   overflow-wrap: anywhere;
 }
 
+/* The underline comes back on hover and focus, where it tells the link apart. */
 .history-table tbody th a {
   color: var(--ink);
-  text-decoration-color: var(--field-rule);
-  text-underline-offset: 0.2em;
+  text-decoration: none;
 }
 
-.history-table tbody th a:hover {
+.history-table tbody th a:hover,
+.history-table tbody th a:focus-visible {
   color: var(--focus);
-  text-decoration-color: currentColor;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
 .history-table td:nth-child(n + 3) {
   white-space: nowrap;
+  color: var(--graphite);
 }
 
+/* The outcome is a small tag in its own colour, so the column reads at a glance. */
 .history-outcome {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4375rem;
+  padding: 0.1875rem 0.6875rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
   color: var(--tone);
-  font-weight: 560;
+  background: color-mix(in srgb, var(--tone) 10%, var(--surface));
+  border-radius: 999px;
 }
 
-/* The same dot as in the setup check, in the colour of the outcome. */
 .history-outcome::before {
   content: "";
-  display: inline-block;
-  width: 0.5rem;
-  height: 0.5rem;
-  margin-right: 0.5rem;
+  flex: none;
+  width: 0.4375rem;
+  height: 0.4375rem;
   border-radius: 50%;
   background: currentColor;
-  transform: translateY(-0.05rem);
 }
 
 /* A squeezed column must not break the outcome in the middle of a word. */

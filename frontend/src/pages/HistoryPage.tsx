@@ -102,7 +102,9 @@ function Row({ run }: { run: Run }) {
       <th scope="row">
         <Link to={`/runs/${run.id}`}>{headline(run.idea, HEADING_MAX)}</Link>
       </th>
-      <td className={`note-${tone} history-outcome`}>{text}</td>
+      <td>
+        <span className={`note-${tone} history-outcome`}>{text}</span>
+      </td>
       <td>{finished ? duration : `${duration} so far`}</td>
       <td>{formatCost(run.cost_usd)}</td>
       <td>
