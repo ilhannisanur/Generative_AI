@@ -384,8 +384,21 @@ async def _handle_tool_uses(
         await _emit_result(agent, emit, submits[0], output)
         return None, [tool_result_block(submits[0].id, output)]
 
+    # The user answers one set of questions at a time, so only the turn's first ask_user
+    # reaches them; a second one running beside it would wait forever.
+    asks = [block.id for block in tool_uses if block.name == ASK_USER_TOOL]
+    extra_asks = frozenset(asks[1:])
+
     async def run_one(block: BetaToolUseBlock) -> BetaToolResultBlockParam:
-        if block.name == role.submit_tool:
+        if block.id in extra_asks:
+            output = ToolOutput(
+                text=(
+                    f"Only your first {ASK_USER_TOOL} call of this turn went to the user. "
+                    "Ask all your questions in one call. This call was not shown."
+                ),
+                is_error=True,
+            )
+        elif block.name == role.submit_tool:
             output = ToolOutput(
                 text=(
                     f"Call {role.submit_tool} on its own, after your other tool calls have "
