@@ -3,7 +3,17 @@ from typing import Any
 import pytest
 
 from app.agents.checks import check_design, check_review, check_spec, check_test_report
-from app.agents.roles import ARCHITECT, ASK_USER_TOOL, PM, QA, REVIEWER, Role, load_prompt
+from app.agents.roles import (
+    ARCHITECT,
+    ASK_USER_TOOL,
+    ENGINEER,
+    PM,
+    QA,
+    REVIEWER,
+    SINGLE_AGENT,
+    Role,
+    load_prompt,
+)
 from app.llm.loop import build_tools, submit_tool_definition
 from app.schemas.artifacts import Design, Review, Spec, TestReport
 from app.tools.workspace import tool_definitions
@@ -59,6 +69,18 @@ def test_prompts_are_byte_stable_and_name_the_submit_tool(role: Role) -> None:
     assert role.system_prompt == load_prompt(role.name)
     assert f"`{role.submit_tool}`" in role.system_prompt
     assert "{" not in role.system_prompt  # no template fields to fill per run
+
+
+def test_single_agent_has_every_workspace_tool_and_hands_in_a_test_report() -> None:
+    tools = build_tools(SINGLE_AGENT, tool_definitions(SINGLE_AGENT.tools))
+    assert [tool["name"] for tool in tools] == [*SINGLE_AGENT.tools, "submit_test_report"]
+    assert set(SINGLE_AGENT.tools) == set(ENGINEER.tools) | set(QA.tools)
+    assert ASK_USER_TOOL not in SINGLE_AGENT.tools
+    assert SINGLE_AGENT.deliverable is TestReport
+    assert SINGLE_AGENT.check_deliverable is check_test_report
+    assert SINGLE_AGENT.system_prompt == load_prompt("single_agent")
+    assert "`submit_test_report`" in SINGLE_AGENT.system_prompt
+    assert "{" not in SINGLE_AGENT.system_prompt
 
 
 def test_only_the_pm_may_ask_the_user() -> None:
