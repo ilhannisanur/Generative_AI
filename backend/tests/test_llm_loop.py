@@ -179,3 +179,27 @@ def test_tool_that_cannot_run_fails_the_step_with_its_own_error() -> None:
 
     with pytest.raises(RuntimeError, match="sandbox is gone"):
         _handle([_tool_use("t1", "lookup", {"key": "a"})], Recorder(), broken)
+
+
+def test_only_the_first_ask_user_of_a_turn_reaches_the_user() -> None:
+    asked: list[list[str]] = []
+
+    async def ask_user(questions: list[ClarifyingQuestion]) -> list[Answer]:
+        asked.append([question.id for question in questions])
+        return [Answer(question_id=question.id, text="yes") for question in questions]
+
+    blocks = [
+        _tool_use("t1", ASK_USER_TOOL, {"questions": [{"id": "Q1", "text": "Integers only?"}]}),
+        _tool_use("t2", ASK_USER_TOOL, {"questions": [{"id": "Q2", "text": "Negative too?"}]}),
+    ]
+    deliverable, results = asyncio.run(
+        _handle_tool_uses(
+            ROLE, blocks, frozenset({"lookup"}), _lookup, ask_user, AGENT, Recorder().emit
+        )
+    )
+    assert deliverable is None
+    assert asked == [["Q1"]]
+    assert results[0]["is_error"] is False
+    assert "A: yes" in str(results[0]["content"])
+    assert results[1]["is_error"] is True
+    assert "Ask all your questions in one call" in str(results[1]["content"])
