@@ -6,20 +6,20 @@ A small web page that calculates the tip for a restaurant bill and splits the to
 
 ## Constraints
 
-- Plain HTML and JavaScript, no frameworks, no build step, no external files. Two files at the workspace root: `index.html` and `tip.js`.
-- `index.html` is a complete HTML5 page with the title `Tip Calculator` and an `<h1>` with the same text. It contains:
+- Plain HTML and JavaScript: no frameworks, build step or external files. Two files at the workspace root: `index.html` and `tip.js`.
+- `index.html` is a complete HTML5 page titled `Tip Calculator`, with an `<h1>` of the same text, containing:
   - `<input type="number" id="bill">`
   - `<input type="number" id="tip-percent" value="15">`
   - `<input type="number" id="people" value="1">`
-  - a `<label>` for each of the three inputs, using its `for` attribute
+  - a `<label>` with a `for` attribute for each of the three inputs
   - `<button type="button" id="calculate">Calculate</button>`
   - an empty `<p id="result">` and an empty `<p id="error">`
   - `<script src="tip.js"></script>` as the last element of `<body>`
 - `tip.js` defines two functions:
-  - `calculateTip(bill, tipPercent, people)` takes numbers and returns `{ tip, total, perPerson }`. `tip` is `bill * tipPercent / 100`, `total` is `bill + tip`, and `perPerson` is `total / people`. Each is rounded to cents with `Math.round(value * 100) / 100` (tip and total before they are used further). It throws an `Error` with exactly these messages:
-    - `Bill must be a non-negative number` when the bill is not a finite number or is below 0
-    - `Tip percent must be between 0 and 100` when the tip percent is not a finite number or is outside 0 to 100
-    - `People must be a whole number of at least 1` when people is not an integer or is below 1
-  - `formatMoney(amount)` returns a dollar string with two decimals, such as `$1234.50` (no thousands separator).
-- When `document` exists, loading `tip.js` adds a click listener to `#calculate` with `addEventListener("click", ...)`. On click it reads the three inputs' `.value`, converts each with `Number(...)`, and calls `calculateTip`. On success, it sets `#result`'s `textContent` to `Tip: $7.50 | Total: $57.50 | Per person: $28.75` (formatted with `formatMoney`) and clears `#error`. On an error, it sets `#error`'s `textContent` to the error's message and clears `#result`. The page touches the DOM only through `document.getElementById`, `addEventListener`, `.value` and `.textContent`.
-- At the end of `tip.js`, when `module` exists, it exports both functions: `module.exports = { calculateTip, formatMoney }`, so they can be tested with Node.
+  - `calculateTip(bill, tipPercent, people)` returns `{ tip, total, perPerson }`. `tip` is `bill * tipPercent / 100`, `total` is `bill + tip`, and `perPerson` is `total / people`. Each is rounded with `Math.round(value * 100) / 100`, tip and total before further use. It throws an `Error` with exactly these messages:
+    - `Bill must be a non-negative number` if the bill is not finite or below 0
+    - `Tip percent must be between 0 and 100` if the tip percent is not finite or outside 0 to 100
+    - `People must be a whole number of at least 1` if people is not an integer or below 1
+  - `formatMoney(amount)` returns a string like `$1234.50`: two decimals, no thousands separator.
+- When `document` exists, `tip.js` adds a click listener to `#calculate` with `addEventListener("click", ...)`. On click it calls `calculateTip` with `Number(...)` of each input's `.value`. On success it sets `#result`'s `textContent` to `Tip: $7.50 | Total: $57.50 | Per person: $28.75` (using `formatMoney`) and clears `#error`. On an error it sets `#error`'s `textContent` to the message and clears `#result`. It uses the DOM only through `document.getElementById`, `addEventListener`, `.value` and `.textContent`.
+- When `module` exists, the end of `tip.js` sets `module.exports = { calculateTip, formatMoney }`, for Node.
