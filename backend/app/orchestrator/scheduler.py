@@ -6,6 +6,8 @@ gets a ToolContext limited to its own files. When it finishes, the workspace's u
 changes are checked for writes outside the files it, a still-running task or a failed task
 owns (the write tools enforce ownership, but `run_command` cannot), and then committed. The check
 and the commit run under one lock, because git commits must not run concurrently.
+
+Failure reasons reach the user, so they name tasks by title, never by id.
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ import asyncio
 import posixpath
 from collections.abc import Awaitable, Callable
 
+from app.llm.cost import BudgetExceeded
 from app.llm.errors import AgentError
 from app.sandbox.container import WORKSPACE, Sandbox
 from app.sandbox.workspace import changed_paths, commit_step
@@ -53,19 +56,23 @@ def ready_tasks(tasks: list[Task], running: list[Task]) -> list[Task]:
     return ready
 
 
+def _named(title: str) -> str:
+    return f'"{title}"'
+
+
 def _stuck_reason(tasks: list[Task]) -> str:
-    known = {task.id for task in tasks}
-    status = {task.id: task.status for task in tasks}
+    by_id = {task.id: task for task in tasks}
     parts = []
     for task in tasks:
         if task.status != "pending":
             continue
-        missing = [dep for dep in task.depends_on if dep not in known]
-        waiting = [dep for dep in task.depends_on if dep in known and status[dep] != "done"]
-        if missing:
-            parts.append(f"{task.id} depends on unknown tasks {', '.join(missing)}")
+        if any(dep not in by_id for dep in task.depends_on):
+            parts.append(f"{_named(task.title)} depends on a task that is not in the plan")
         else:
-            parts.append(f"{task.id} waits for {', '.join(waiting)}")
+            waiting = [
+                _named(by_id[dep].title) for dep in task.depends_on if by_id[dep].status != "done"
+            ]
+            parts.append(f"{_named(task.title)} waits for {', '.join(waiting)}")
     return (
         "The build cannot continue: some tasks can never start because of their "
         f"dependencies ({'; '.join(parts)})."
@@ -84,7 +91,8 @@ async def run_tasks(
     Tasks that are already done count as finished dependencies. `run_one` runs one
     Engineer step; `on_update` gets every status change. When a task fails, no new task
     starts, the running ones finish and are committed, and an AgentError naming the
-    failed tasks is raised. Pending tasks that can never start also raise an AgentError.
+    failed tasks is raised. A budget stop instead cancels the running tasks at once and is
+    raised as it is. Pending tasks that can never start also raise an AgentError.
     """
     if max_parallel < 1:
         raise ValueError("max_parallel must be at least 1")
@@ -115,10 +123,7 @@ async def run_tasks(
             )
             outside = [path for path in changed if path not in allowed]
             if outside:
-                raise AgentError(
-                    f"Task {task.id} ({task.title}) changed files it does not own: "
-                    f"{', '.join(outside)}."
-                )
+                raise AgentError(f"it changed files it does not own: {', '.join(outside)}.")
             await asyncio.to_thread(
                 commit_step, sandbox, f"{task.id}: {task.title}\n\n{result.summary.strip()}"
             )
@@ -128,8 +133,11 @@ async def run_tasks(
             context = ToolContext(sandbox=sandbox, owned_files=frozenset(task.owned_files))
             result = await run_one(task, context)
             await finish(task, result)
+        except BudgetExceeded:
+            await set_status(task.id, "failed")
+            raise  # ends the phase: the loop below re-raises it and cancels the others
         except AgentError as error:
-            failures.append(f"Task {task.id} ({task.title}) failed: {error.reason}")
+            failures.append(f"The task {_named(task.title)} failed: {error.reason}")
             await set_status(task.id, "failed")
             return
         results[task.id] = result
