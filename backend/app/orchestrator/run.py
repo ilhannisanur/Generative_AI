@@ -110,6 +110,8 @@ GIT_TIMEOUT_S = 60
 # Far more than the commit messages of one step; a longer log fails loudly.
 COMMIT_LOG_LIMIT_BYTES = 256 * 1024
 QA_COMMIT_MESSAGE = "QA: tests for the acceptance criteria"
+# A finished project with this file at the workspace root is served for the preview.
+PREVIEW_PAGE = "index.html"
 
 # Who does the work. "full" is the PM, Architect, Engineers, QA and Reviewer; "no_reviewer"
 # is the same team without the Reviewer; "single_agent" is one agent with every workspace
@@ -431,8 +433,9 @@ async def _record_cancelled(run_id: str, cost_usd: float | None) -> None:
 
 
 async def _execute(run: Run, control: _Control, cost: RunCost, team: Team) -> None:
-    """Creates the sandbox, runs every phase, removes the container, then waits for the
-    user to accept the finished project.
+    """Creates the sandbox, runs every phase, then waits for the user to accept the finished
+    project. The container stays until then, so a web page the team built can be previewed;
+    it is removed once the user accepts, and in every other outcome.
     """
     docker_client = await asyncio.to_thread(docker.from_env)
     client = make_async_client()
@@ -441,15 +444,28 @@ async def _execute(run: Run, control: _Control, cost: RunCost, team: Team) -> No
         execution = _Execution(run, control, cost, sandbox, client, team)
         try:
             await execution.phases()
+            if await asyncio.to_thread(has_web_page, sandbox):
+                await asyncio.to_thread(sandbox.start_preview)
+            await execution.open_gate("final")
         except BaseException:
             await _remove_after_failure(sandbox, run.id)
             raise
-        # Nothing runs in the sandbox any more; the workspace stays browsable without it.
+        # The workspace stays browsable without the container.
         await asyncio.to_thread(sandbox.remove)
-        await execution.open_gate("final")
     finally:
         await client.close()
         docker_client.close()
+
+
+def has_web_page(sandbox: Sandbox) -> bool:
+    """Whether the workspace root has an index.html, the page the preview shows."""
+    result = sandbox.exec(f"test -f {PREVIEW_PAGE}", GIT_TIMEOUT_S, 1024)
+    if result.exit_code not in (0, 1):
+        raise RuntimeError(
+            f"Could not check the workspace for {PREVIEW_PAGE} (exit code {result.exit_code}): "
+            f"{result.stderr.strip()[:500]}"
+        )
+    return result.exit_code == 0
 
 
 async def _remove_after_failure(sandbox: Sandbox, run_id: str) -> None:

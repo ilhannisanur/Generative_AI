@@ -5,6 +5,10 @@ Each run gets one container from the sandbox image and one named volume mounted 
 location (/tmp and the home directory are small tmpfs mounts so tools like pip work).
 The volume outlives the container so a finished run's files can still be browsed.
 
+The container's preview port is published on this machine's loopback interface only, on a
+port Docker picks, so the API can show a web page the agents built while the container
+exists. Nothing listens on it until `start_preview` runs.
+
 The Docker SDK is blocking; async callers wrap these calls in `asyncio.to_thread`.
 """
 
@@ -24,6 +28,23 @@ SANDBOX_USER = "sandbox"
 TIMEOUT_EXIT_CODE = 124  # `timeout` exits 124 on timeout, 137 if it had to SIGKILL
 KILLED_EXIT_CODE = 137
 KILL_GRACE_SECONDS = 5
+
+# The port the preview server listens on inside the container.
+PREVIEW_PORT = 8000
+PREVIEW_PORT_KEY = f"{PREVIEW_PORT}/tcp"
+PREVIEW_READY_TIMEOUT_S = 10
+# Waits inside the container until the preview server accepts connections.
+_PREVIEW_READY_CHECK = f"""
+import socket, sys, time
+deadline = time.monotonic() + {PREVIEW_READY_TIMEOUT_S}
+while time.monotonic() < deadline:
+    try:
+        socket.create_connection(("127.0.0.1", {PREVIEW_PORT}), timeout=1).close()
+        sys.exit(0)
+    except OSError:
+        time.sleep(0.2)
+sys.exit(1)
+"""
 
 
 @dataclass(frozen=True)
@@ -103,6 +124,9 @@ class Sandbox:
             cap_drop=["ALL"],
             security_opt=["no-new-privileges"],
             labels={"devteam.run_id": run_id},
+            # Loopback only, like the API itself: reachable from this machine, not the network.
+            # Host port 0 lets Docker pick a free one.
+            ports={PREVIEW_PORT_KEY: ("127.0.0.1", 0)},
         )
         return cls(client, container)
 
@@ -153,6 +177,44 @@ class Sandbox:
             or (exit_code == KILLED_EXIT_CODE and elapsed >= timeout_s),
             truncated=stdout.truncated or stderr.truncated,
         )
+
+    def start_preview(self) -> None:
+        """Serve /workspace over HTTP on PREVIEW_PORT, as the sandbox user, until the
+        container is removed. Returns once the server accepts connections; raises
+        RuntimeError when it does not within PREVIEW_READY_TIMEOUT_S seconds."""
+        server = [
+            "python",
+            "-m",
+            "http.server",
+            str(PREVIEW_PORT),
+            "--bind",
+            "0.0.0.0",  # noqa: S104  (inside the container; published on loopback only)
+            "--directory",
+            WORKSPACE,
+        ]
+        api = self._client.api
+        exec_id = api.exec_create(self._container.id, server, workdir=WORKSPACE, user=SANDBOX_USER)[
+            "Id"
+        ]
+        api.exec_start(exec_id, detach=True)
+        ready = self.exec(
+            f"python -c {shlex.quote(_PREVIEW_READY_CHECK)}",
+            PREVIEW_READY_TIMEOUT_S + KILL_GRACE_SECONDS,
+            4096,
+        )
+        if ready.exit_code != 0:
+            raise RuntimeError(
+                f"The preview server did not start within {PREVIEW_READY_TIMEOUT_S} s "
+                f"(exit code {ready.exit_code}): {ready.stderr.strip()[:500]}"
+            )
+
+    def preview_host_port(self) -> int:
+        """The port on this machine's loopback interface that reaches PREVIEW_PORT."""
+        self._container.reload()
+        bindings = self._container.ports.get(PREVIEW_PORT_KEY)
+        if not bindings:
+            raise RuntimeError(f"The sandbox container does not publish port {PREVIEW_PORT}")
+        return int(bindings[0]["HostPort"])
 
     def remove(self) -> None:
         """Stop and delete the container. The workspace volume is kept."""
