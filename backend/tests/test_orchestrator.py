@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import urllib.request
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -30,7 +31,7 @@ from app.orchestrator.run import (
     start_run,
     submit_answers,
 )
-from app.sandbox.container import container_name, volume_name
+from app.sandbox.container import PREVIEW_PORT, Sandbox, container_name, volume_name
 from app.schemas.artifacts import (
     AcceptanceCriterion,
     Design,
@@ -415,6 +416,18 @@ def cleanup(docker_client: docker.DockerClient) -> Iterator[list[str]]:
             docker_client.volumes.get(volume_name(run_id)).remove(force=True)
 
 
+def _preview_listening(run_id: str) -> bool:
+    client = docker.from_env()
+    try:
+        check = (
+            "python -c 'import socket; "
+            f'socket.create_connection(("127.0.0.1", {PREVIEW_PORT}), timeout=2)\''
+        )
+        return Sandbox.attach(client, run_id).exec(check, 30, 4096).exit_code == 0
+    finally:
+        client.close()
+
+
 def _assert_container_removed_volume_kept(client: docker.DockerClient, run_id: str) -> None:
     with pytest.raises(docker.errors.NotFound):
         client.containers.get(container_name(run_id))
@@ -446,9 +459,12 @@ def test_scripted_run_goes_through_every_phase_gate_and_feedback_loop(
         await resolve_gate(run.id, DesignApproval(gate="design", edited_design=None))
         final = await _wait_for(run.id, _at_gate("final"), 240)
         assert final.phase == "done"
-        _assert_container_removed_volume_kept(docker_client, run.id)
+        # The container stays until the user accepts, so a preview stays possible.
+        docker_client.containers.get(container_name(run.id))
+        assert not _preview_listening(run.id)  # the project has no index.html
         await resolve_gate(run.id, FinalApproval(gate="final"))
         await task
+        _assert_container_removed_volume_kept(docker_client, run.id)
         return await _require(run.id)
 
     finished = asyncio.run(scenario())
@@ -632,8 +648,9 @@ class ScriptedSingleAgent:
     reports its tests green; the run's own test run catches the bug, and the fix round fixes
     it unless `fix_bug` is False. `messages` keeps every first message."""
 
-    def __init__(self, *, fix_bug: bool = True) -> None:
+    def __init__(self, *, fix_bug: bool = True, extra_files: dict[str, str] | None = None) -> None:
         self.fix_bug = fix_bug
+        self.extra_files = extra_files or {}
         self.roles: list[Role] = []
         self.messages: list[str] = []
 
@@ -645,7 +662,12 @@ class ScriptedSingleAgent:
         if "tests failed. Fix it." in user_message:
             writes = {"calc.py": CALC if self.fix_bug else BUGGY_CALC + "\n"}
         else:
-            writes = {"calc.py": BUGGY_CALC, "test_calc.py": TEST_CALC, "README.md": "# calc\n"}
+            writes = {
+                "calc.py": BUGGY_CALC,
+                "test_calc.py": TEST_CALC,
+                "README.md": "# calc\n",
+                **self.extra_files,
+            }
         for path, content in writes.items():
             output = await run_tool("write_file", {"path": path, "content": content})
             assert not output.is_error, output.text
@@ -717,6 +739,73 @@ def test_single_agent_stops_at_the_iteration_cap(
     events = asyncio.run(_events(run.id))
     assert _phases(events) == ["build", "test", "build", "test"]
     _assert_container_removed_volume_kept(docker_client, run.id)
+
+
+# --- the preview of a finished web page ---------------------------------------------------
+
+
+@pytest.mark.docker
+def test_finished_web_page_is_previewed_until_the_user_accepts(
+    docker_client: docker.DockerClient, cleanup: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = "<!doctype html><title>Calc</title><h1>Calculator</h1>\n"
+    monkeypatch.setattr(
+        orchestrator_run, "run_agent", ScriptedSingleAgent(extra_files={"index.html": page})
+    )
+    run = _create(RunSettings(auto_approve=True))
+    cleanup.append(run.id)
+
+    async def scenario() -> Run:
+        task = asyncio.get_running_loop().create_task(execute_run(run.id, "single_agent"))
+        await _wait_for(run.id, _at_gate("final"), 240)
+        port = Sandbox.attach(docker_client, run.id).preview_host_port()
+        url = f"http://127.0.0.1:{port}/index.html"
+        body = await asyncio.to_thread(_fetch, url)
+        assert body == page
+        await resolve_gate(run.id, FinalApproval(gate="final"))
+        await task
+        return await _require(run.id)
+
+    finished = asyncio.run(scenario())
+
+    assert finished.status == "succeeded"
+    _assert_container_removed_volume_kept(docker_client, run.id)
+
+
+@pytest.mark.docker
+def test_cancel_at_the_final_gate_removes_the_previewed_container(
+    docker_client: docker.DockerClient, cleanup: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        orchestrator_run,
+        "run_agent",
+        ScriptedSingleAgent(extra_files={"index.html": "<h1>Calculator</h1>\n"}),
+    )
+    run = _create(RunSettings(auto_approve=True))
+    cleanup.append(run.id)
+
+    async def scenario() -> Run:
+        # Registered as start_run does, so cancel_run can reach the run's task.
+        control = orchestrator_run._Control()
+        orchestrator_run._runs[run.id] = control
+        task = asyncio.get_running_loop().create_task(execute_run(run.id, "single_agent"))
+        control.task = task
+        await _wait_for(run.id, _at_gate("final"), 240)
+        assert _preview_listening(run.id)
+        cancelled = await cancel_run(run.id)
+        await task
+        return cancelled
+
+    cancelled = asyncio.run(scenario())
+
+    assert cancelled.status == "cancelled"
+    _assert_container_removed_volume_kept(docker_client, run.id)
+
+
+def _fetch(url: str) -> str:
+    with urllib.request.urlopen(url, timeout=10) as response:  # noqa: S310  (an http URL built by the test)
+        body: bytes = response.read()
+        return body.decode()
 
 
 # --- end to end with Claude ------------------------------------------------------------------
