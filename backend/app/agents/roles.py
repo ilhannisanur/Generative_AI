@@ -37,9 +37,10 @@ class Role:
     check_deliverable: Callable[[BaseModel], str | None] | None = None
 
 
-def load_prompt(role: AgentRole) -> str:
-    """The role's system prompt, read once at import so it stays byte-stable."""
-    return (PROMPTS_DIR / f"{role}.md").read_text(encoding="utf-8")
+def load_prompt(name: str) -> str:
+    """A system prompt from agents/prompts/<name>.md, read once at import so it stays
+    byte-stable."""
+    return (PROMPTS_DIR / f"{name}.md").read_text(encoding="utf-8")
 
 
 PM = Role(
@@ -89,4 +90,17 @@ ENGINEER = Role(
     deliverable=TaskResult,
     submit_tool="submit_task_result",
     effort="medium",
+)
+
+# The single-agent ablation (ARCHITECTURE § Evaluation): one agent with every workspace tool
+# builds the idea and tests it, with no PM, Architect, QA or Reviewer. Its events carry the
+# engineer role, the closest of the roles the event contract knows.
+SINGLE_AGENT = Role(
+    name="engineer",
+    system_prompt=load_prompt("single_agent"),
+    tools=("list_dir", "read_file", "write_file", "edit_file", "search", "run_command"),
+    deliverable=TestReport,
+    submit_tool="submit_test_report",
+    effort="medium",
+    check_deliverable=check_test_report,
 )

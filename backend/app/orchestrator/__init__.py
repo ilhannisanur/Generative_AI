@@ -3,6 +3,7 @@
 from app.orchestrator.run import (
     InvalidRequestError,
     RunConflictError,
+    Team,
     cancel_run,
     execute_run,
     resolve_gate,
@@ -13,6 +14,7 @@ from app.orchestrator.run import (
 __all__ = [
     "InvalidRequestError",
     "RunConflictError",
+    "Team",
     "cancel_run",
     "execute_run",
     "resolve_gate",

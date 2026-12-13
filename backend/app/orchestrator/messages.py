@@ -23,17 +23,38 @@ def _tasks_json(tasks: list[Task]) -> str:
     return "[\n" + ",\n".join(_json(task) for task in tasks) + "\n]"
 
 
-def pm_message(run: Run) -> str:
-    parts = [
-        "Write the specification for this idea.",
-        _block("idea", run.idea),
-    ]
+def _idea_and_constraints(run: Run) -> list[str]:
+    parts = [_block("idea", run.idea)]
     if run.constraints.strip():
         parts.append("The user set these constraints; respect every one of them:")
         parts.append(_block("constraints", run.constraints))
     else:
         parts.append("The user set no constraints.")
-    return "\n\n".join(parts)
+    return parts
+
+
+def pm_message(run: Run) -> str:
+    return "\n\n".join(["Write the specification for this idea.", *_idea_and_constraints(run)])
+
+
+def single_agent_message(run: Run, task: Task) -> str:
+    if task.kind == "fix":
+        opening = (
+            f"Your task ID is {task.id}. The project is already in /workspace, and when the "
+            "run checked it, tests failed. Fix it."
+        )
+    else:
+        opening = (
+            f"Your task ID is {task.id}. Build this project in /workspace, test it, and hand "
+            "in the report of your last test run."
+        )
+    return "\n\n".join(
+        [
+            opening,
+            _block("task", f"{task.title}\n\n{task.description}"),
+            *_idea_and_constraints(run),
+        ]
+    )
 
 
 def architect_message(spec: Spec) -> str:

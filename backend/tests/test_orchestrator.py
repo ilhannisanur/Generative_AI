@@ -8,7 +8,7 @@ import pytest
 from pydantic import BaseModel
 from sqlmodel import Session, col, select
 
-from app.agents.roles import ENGINEER, Role
+from app.agents.roles import ENGINEER, SINGLE_AGENT, Role
 from app.llm.errors import AgentError
 from app.llm.loop import AskUser, RunTool, build_tools
 from app.orchestrator import run as orchestrator_run
@@ -22,6 +22,7 @@ from app.orchestrator.run import (
     InvalidRequestError,
     RunConflictError,
     RunStoppedError,
+    Team,
     cancel_run,
     execute_run,
     failure_reason,
@@ -571,6 +572,150 @@ def test_budget_stops_the_run_before_the_next_agent(
     assert "$1.00 budget" in stored.failure_reason
     # The PM and the Architect ran; no Engineer started after the budget was used up.
     assert set(team.messages) == {"pm", "architect"}
+    _assert_container_removed_volume_kept(docker_client, run.id)
+
+
+# --- the ablation teams, with scripted agents ------------------------------------------------
+
+
+async def _run_to_final_gate(run_id: str, team: Team) -> Run:
+    """Runs `team` until the final gate, accepts the result and returns the ended run."""
+    task = asyncio.get_running_loop().create_task(execute_run(run_id, team))
+    await _wait_for(run_id, _at_gate("final"), 240)
+    await resolve_gate(run_id, FinalApproval(gate="final"))
+    await task
+    return await _require(run_id)
+
+
+def _commit_subjects(events: list[Event]) -> list[str]:
+    return [
+        event.payload.model_dump()["message"].split("\n")[0]
+        for event in events
+        if event.payload.type == "commit_created"
+    ]
+
+
+@pytest.mark.docker
+def test_team_without_reviewer_ends_when_the_tests_pass(
+    docker_client: docker.DockerClient, cleanup: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    team = ScriptedTeam(ask=False)
+    monkeypatch.setattr(orchestrator_run, "run_agent", team)
+    run = _create(RunSettings(auto_approve=True, max_iterations=3))
+    cleanup.append(run.id)
+
+    finished = asyncio.run(_run_to_final_gate(run.id, "no_reviewer"))
+
+    assert finished.failure_reason is None
+    assert finished.status == "succeeded"
+    events = asyncio.run(_events(run.id))
+    assert _phases(events) == [
+        "spec", "design",
+        "build", "test",  # the run's own test run caught the bug QA missed
+        "build", "test",
+        "done",
+    ]  # fmt: skip
+    assert "reviewer" not in team.messages
+    assert _commit_subjects(events) == [
+        "T1: Adding",
+        "T2: Readme",
+        'F1-1: Fix failing tests in "Adding"',
+    ]
+    detail = runs.get_run_detail(run.id)
+    assert detail is not None
+    assert detail.test_report is not None and detail.test_report.failed == 0
+    assert detail.review is None
+
+
+class ScriptedSingleAgent:
+    """Stands in for `run_agent` in the single-agent team: it builds `calc.py` with a bug and
+    reports its tests green; the run's own test run catches the bug, and the fix round fixes
+    it unless `fix_bug` is False. `messages` keeps every first message."""
+
+    def __init__(self, *, fix_bug: bool = True) -> None:
+        self.fix_bug = fix_bug
+        self.roles: list[Role] = []
+        self.messages: list[str] = []
+
+    async def __call__(
+        self, role: Role, instance: int, user_message: str, *, run_tool: RunTool, **_: Any
+    ) -> BaseModel:
+        self.roles.append(role)
+        self.messages.append(user_message)
+        if "tests failed. Fix it." in user_message:
+            writes = {"calc.py": CALC if self.fix_bug else BUGGY_CALC + "\n"}
+        else:
+            writes = {"calc.py": BUGGY_CALC, "test_calc.py": TEST_CALC, "README.md": "# calc\n"}
+        for path, content in writes.items():
+            output = await run_tool("write_file", {"path": path, "content": content})
+            assert not output.is_error, output.text
+        return TestReport(command=DESIGN.test_command, exit_code=0, passed=1, failed=0, failures=[])
+
+
+@pytest.mark.docker
+def test_single_agent_builds_tests_and_fixes_alone(
+    docker_client: docker.DockerClient, cleanup: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = ScriptedSingleAgent()
+    monkeypatch.setattr(orchestrator_run, "run_agent", agent)
+    create_tables()
+    run = runs.create_run(
+        RunCreate(
+            idea=IDEA,
+            constraints="A module calc.py at the workspace root.",
+            settings=RunSettings(auto_approve=True, max_iterations=3),
+        )
+    )
+    cleanup.append(run.id)
+
+    finished = asyncio.run(_run_to_final_gate(run.id, "single_agent"))
+
+    assert finished.failure_reason is None
+    assert finished.status == "succeeded"
+    assert agent.roles == [SINGLE_AGENT, SINGLE_AGENT]
+    first, fix = agent.messages
+    assert IDEA in first and "A module calc.py at the workspace root." in first
+    assert "Your task ID is T1." in first
+    assert "Your task ID is F1-1." in fix and "test_add" in fix and IDEA in fix
+
+    events = asyncio.run(_events(run.id))
+    assert _phases(events) == ["build", "test", "build", "test", "done"]
+    assert _commit_subjects(events) == [
+        "T1: Build and test the project",
+        'F1-1: Fix failing tests in "Build and test the project"',
+    ]
+    assert _types(events).count("gate_opened") == 1  # only the final gate
+    detail = runs.get_run_detail(run.id)
+    assert detail is not None
+    assert detail.spec is None and detail.design is None and detail.review is None
+    assert detail.test_report is not None
+    assert (detail.test_report.command, detail.test_report.failed) == (DESIGN.test_command, 0)
+    assert [
+        (task.id, task.status, task.kind, task.source, task.iteration) for task in detail.tasks
+    ] == [
+        ("T1", "done", "build", "design", 0),
+        ("F1-1", "done", "fix", "test_failure", 1),
+    ]
+    _assert_container_removed_volume_kept(docker_client, run.id)
+
+
+@pytest.mark.docker
+def test_single_agent_stops_at_the_iteration_cap(
+    docker_client: docker.DockerClient, cleanup: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(orchestrator_run, "run_agent", ScriptedSingleAgent(fix_bug=False))
+    run = _create(RunSettings(auto_approve=True, max_iterations=2))
+    cleanup.append(run.id)
+
+    asyncio.run(execute_run(run.id, "single_agent"))
+
+    stored = runs.get_run(run.id)
+    assert stored is not None
+    assert stored.status == "failed"
+    assert stored.failure_reason is not None
+    assert "2 rounds" in stored.failure_reason and "test_add" in stored.failure_reason
+    events = asyncio.run(_events(run.id))
+    assert _phases(events) == ["build", "test", "build", "test"]
     _assert_container_removed_volume_kept(docker_client, run.id)
 
 
