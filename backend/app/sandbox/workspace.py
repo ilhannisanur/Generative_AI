@@ -48,8 +48,9 @@ MAX_TREE_ENTRIES = 5000
 TREE_LIMIT_BYTES = 2 * 1024 * 1024
 BINARY_SNIFF_BYTES = 8192
 ARCHIVE_TIMEOUT_S = 120
-# Folders left out of the download: version control, dependencies, caches and virtualenvs.
-ARCHIVE_SKIPPED_DIRS = (
+# Folders that are not project files: version control, dependencies, caches and
+# virtualenvs. The file list and the download both leave them out.
+NON_PROJECT_DIRS = (
     *SKIPPED_DIRS,
     "venv",
     ".pytest_cache",
@@ -281,9 +282,10 @@ def step_diff(client: DockerClient, run_id: str, commit: str, max_bytes: int) ->
 def list_tree(client: DockerClient, run_id: str) -> list[FileEntry]:
     """Every directory and regular file in the workspace, sorted by path.
 
-    Skips SKIPPED_DIRS (such as .git and node_modules) and symbolic links.
+    Skips NON_PROJECT_DIRS (such as .git, node_modules and .pytest_cache) and
+    symbolic links.
     """
-    pruned = " -o ".join(f"-name {shlex.quote(name)}" for name in SKIPPED_DIRS)
+    pruned = " -o ".join(f"-name {shlex.quote(name)}" for name in NON_PROJECT_DIRS)
     script = (
         f"find . -mindepth 1 \\( -type d \\( {pruned} \\) -prune \\) "
         "-o \\( -type d -printf 'd\\t\\t%P\\0' \\) "
@@ -350,11 +352,11 @@ def read_workspace_file(
 
 
 def archive_workspace(client: DockerClient, run_id: str, max_bytes: int) -> bytes:
-    """The workspace as a zip, without ARCHIVE_SKIPPED_DIRS and symbolic links.
+    """The workspace as a zip, without NON_PROJECT_DIRS and symbolic links.
 
     Raises WorkspaceRequestError when the zip would be larger than `max_bytes`.
     """
-    skipped = " ".join(shlex.quote(name) for name in ARCHIVE_SKIPPED_DIRS)
+    skipped = " ".join(shlex.quote(name) for name in NON_PROJECT_DIRS)
     # head stops the zip one byte past the limit, so an oversized workspace is detected
     # without sending all of it; base64 keeps the bytes intact through the text output.
     script = (

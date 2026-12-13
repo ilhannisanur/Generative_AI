@@ -153,6 +153,7 @@ def test_reads_work_while_running_and_after_the_container_is_removed(ws: Workspa
     ws.sh(
         "mkdir -p src/pkg node_modules/dep && printf 'hello\\n' > src/pkg/main.py"
         " && echo 'module.exports = 1' > node_modules/dep/index.js"
+        " && mkdir -p .pytest_cache/v/cache && echo '[]' > .pytest_cache/v/cache/nodeids"
         " && ln -s src/pkg/main.py link.py"
     )
     step = commit_step(ws.sandbox, "Add main")
