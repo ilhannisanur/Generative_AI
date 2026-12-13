@@ -13,7 +13,6 @@ How the four of us, and the AI coding agents each of us uses, work on this repo 
 ## Pull requests
 
 - CI must be green: `ruff`, `mypy`, `pytest`, `tsc`, `vite build`.
-- At least **one approving review from another owner**. Nobody merges their own PR.
 - The PR description says what changed, why, and how it was tested (commands run, screenshots for UI changes).
 - Squash-merge into `main`.
 
