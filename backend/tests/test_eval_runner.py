@@ -1,17 +1,20 @@
 """Tests for eval/run_eval.py and eval/charts.py that need neither Claude nor Docker."""
 
+import asyncio
 import importlib
 import sys
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 
+from app.orchestrator.run import Team
 from app.sandbox.testrun import TestRun
 from app.schemas.artifacts import Task, TestReport
 from app.schemas.events import AgentRef, Event
-from app.schemas.run import RunDetail, RunSettings
+from app.schemas.run import AnswersRequest, FinalApproval, RunDetail, RunSettings
 
 EVAL_DIR = Path(__file__).resolve().parents[2] / "eval"
 sys.path.insert(0, str(EVAL_DIR))
@@ -141,11 +144,107 @@ def test_every_benchmark_spec_becomes_a_valid_run() -> None:
             assert create.idea and create.constraints
 
 
-def test_modes_set_the_number_of_parallel_engineers() -> None:
-    team = run_eval.run_create("word_freq", "team", 5.0, 3)
-    single = run_eval.run_create("word_freq", "team-1-engineer", 5.0, 3)
-    assert team.settings.max_parallel_engineers == 2
-    assert single.settings.max_parallel_engineers == 1
+def test_modes_are_the_ablations_of_the_evaluation() -> None:
+    assert {
+        name: (mode.team, mode.max_parallel_engineers) for name, mode in run_eval.MODES.items()
+    } == {
+        "team": ("full", 2),
+        "team-1-engineer": ("full", 1),
+        "no-reviewer": ("no_reviewer", 2),
+        "single-agent": ("single_agent", 1),
+    }
+    assert {mode.team for mode in run_eval.MODES.values()} == set(get_args(Team))
+
+
+@pytest.mark.parametrize(
+    ("mode", "engineers"),
+    [("team", 2), ("team-1-engineer", 1), ("no-reviewer", 2), ("single-agent", 1)],
+)
+def test_modes_set_the_number_of_parallel_engineers(mode: str, engineers: int) -> None:
+    create = run_eval.run_create("word_freq", mode, 5.0, 3)
+    assert create.settings.max_parallel_engineers == engineers
+
+
+@pytest.mark.parametrize("mode", ["team", "no-reviewer", "single-agent"])
+def test_drive_run_runs_the_mode_team_and_accepts_the_result(
+    monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    calls: list[tuple[str, object]] = []
+
+    async def fake_execute_run(run_id: str, team: str) -> None:
+        calls.append(("execute_run", (run_id, team)))
+
+    async def fake_stream_events(run_id: str, after_seq: int) -> AsyncIterator[Event]:
+        calls.append(("stream_events", (run_id, after_seq)))
+        yield make_event(1, {"type": "gate_opened", "gate": "final"})
+        yield make_event(2, {"type": "run_finished", "status": "succeeded"})
+
+    async def fake_resolve_gate(run_id: str, approval: FinalApproval) -> None:
+        calls.append(("resolve_gate", (run_id, approval.gate)))
+
+    monkeypatch.setattr(run_eval, "execute_run", fake_execute_run)
+    monkeypatch.setattr(run_eval, "stream_events", fake_stream_events)
+    monkeypatch.setattr(run_eval, "resolve_gate", fake_resolve_gate)
+    events = asyncio.run(run_eval.drive_run("run1", run_eval.MODES[mode].team))
+    assert [event.payload.type for event in events] == ["gate_opened", "run_finished"]
+    assert ("execute_run", ("run1", run_eval.MODES[mode].team)) in calls
+    assert ("stream_events", ("run1", 0)) in calls
+    assert ("resolve_gate", ("run1", "final")) in calls
+
+
+def test_drive_run_answers_the_pm_questions(monkeypatch: pytest.MonkeyPatch) -> None:
+    answered: list[AnswersRequest] = []
+
+    async def fake_execute_run(run_id: str, team: str) -> None:
+        return None
+
+    async def fake_stream_events(run_id: str, after_seq: int) -> AsyncIterator[Event]:
+        questions = [{"id": "q1", "text": "Which?"}, {"id": "q2", "text": "How?"}]
+        yield make_event(1, {"type": "questions_asked", "questions": questions})
+        yield make_event(2, {"type": "run_failed", "reason": "Stopped."})
+
+    async def fake_submit_answers(run_id: str, body: AnswersRequest) -> None:
+        answered.append(body)
+
+    monkeypatch.setattr(run_eval, "execute_run", fake_execute_run)
+    monkeypatch.setattr(run_eval, "stream_events", fake_stream_events)
+    monkeypatch.setattr(run_eval, "submit_answers", fake_submit_answers)
+    asyncio.run(run_eval.drive_run("run1", "full"))
+    assert [(answer.question_id, answer.text) for body in answered for answer in body.answers] == [
+        ("q1", run_eval.QUESTION_ANSWER),
+        ("q2", run_eval.QUESTION_ANSWER),
+    ]
+
+
+def test_drive_run_refuses_a_gate_other_than_the_final_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fake_execute_run(run_id: str, team: str) -> None:
+        await asyncio.sleep(60)
+
+    async def fake_stream_events(run_id: str, after_seq: int) -> AsyncIterator[Event]:
+        yield make_event(1, {"type": "gate_opened", "gate": "spec"})
+
+    monkeypatch.setattr(run_eval, "execute_run", fake_execute_run)
+    monkeypatch.setattr(run_eval, "stream_events", fake_stream_events)
+    with pytest.raises(RuntimeError, match="spec gate"):
+        asyncio.run(run_eval.drive_run("run1", "full"))
+
+
+def test_drive_run_raises_when_the_run_cannot_record_its_outcome(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fake_execute_run(run_id: str, team: str) -> None:
+        raise OSError("database is gone")
+
+    async def fake_stream_events(run_id: str, after_seq: int) -> AsyncIterator[Event]:
+        await asyncio.sleep(60)
+        yield make_event(1, {"type": "phase_changed", "phase": "spec"})
+
+    monkeypatch.setattr(run_eval, "execute_run", fake_execute_run)
+    monkeypatch.setattr(run_eval, "stream_events", fake_stream_events)
+    with pytest.raises(OSError, match="database is gone"):
+        asyncio.run(run_eval.drive_run("run1", "full"))
 
 
 def test_plan_jobs_covers_specs_modes_and_repeats_in_order() -> None:

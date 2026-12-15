@@ -59,12 +59,16 @@ uv run python ../eval/run_eval.py --repeats 3
 | `--csv` | `docs/report/eval.csv` | Where rows are appended |
 | `--yes` | off | Start without asking |
 
-Modes:
+Modes, the ablations of [ARCHITECTURE.md § Evaluation](../docs/ARCHITECTURE.md#evaluation):
 
-| Mode | Settings |
+| Mode | Who does the work |
 |---|---|
-| `team` | The full team with 2 parallel engineers |
+| `team` | The full team (PM, Architect, Engineers, QA, Reviewer) with 2 parallel engineers |
 | `team-1-engineer` | The full team with 1 engineer |
+| `no-reviewer` | The team without the Reviewer, with 2 parallel engineers: the run ends when the tests pass |
+| `single-agent` | One agent with every workspace tool builds and tests the whole idea; failing tests come back to it as fix rounds |
+
+The API always runs the full team. The other teams are reached only through the orchestrator (`execute_run(run_id, team)`), which is why the evaluation runs in this process.
 
 Each run goes through the real orchestrator in this process and is stored in the backend's local database. The run's clarifying questions get a fixed "no further preference" answer, and the final result is accepted. When the run ends, its workspace is scored against the hidden tests and one row is appended to the CSV. Rows already in the CSV are skipped, so after an interruption the same command continues where it stopped. A run interrupted halfway has no row and is run again.
 

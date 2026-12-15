@@ -26,7 +26,7 @@ import docker  # noqa: E402
 from score import SPECS_DIR, score, spec_names  # noqa: E402
 
 from app.config import get_settings  # noqa: E402
-from app.orchestrator.run import execute_run, resolve_gate, submit_answers  # noqa: E402
+from app.orchestrator.run import Team, execute_run, resolve_gate, submit_answers  # noqa: E402
 from app.sandbox.testrun import TestRun  # noqa: E402
 from app.schemas.events import Event  # noqa: E402
 from app.schemas.run import (  # noqa: E402
@@ -43,11 +43,22 @@ from app.store.events import stream_events  # noqa: E402
 
 DEFAULT_CSV = EVAL_DIR.parent / "docs" / "report" / "eval.csv"
 
-# Each mode is a set of run settings. The single-agent and no-reviewer ablations are added
-# here once the orchestrator supports them (#22).
-MODES: dict[str, dict[str, int]] = {
-    "team": {"max_parallel_engineers": 2},
-    "team-1-engineer": {"max_parallel_engineers": 1},
+
+@dataclass(frozen=True)
+class Mode:
+    """Who does the work (the orchestrator's team) and how many engineers run at once."""
+
+    team: Team
+    max_parallel_engineers: int
+
+
+# The ablations of ARCHITECTURE § Evaluation. The single agent works alone, so the number
+# of parallel engineers does not apply to it; it is recorded as 1.
+MODES: dict[str, Mode] = {
+    "team": Mode(team="full", max_parallel_engineers=2),
+    "team-1-engineer": Mode(team="full", max_parallel_engineers=1),
+    "no-reviewer": Mode(team="no_reviewer", max_parallel_engineers=2),
+    "single-agent": Mode(team="single_agent", max_parallel_engineers=1),
 }
 
 # Given to every clarifying question the PM asks. The specs are meant to be complete, so a
@@ -120,7 +131,7 @@ def run_create(spec: str, mode: str, budget_usd: float, max_iterations: int) -> 
         auto_approve=True,
         budget_usd=budget_usd,
         max_iterations=max_iterations,
-        **MODES[mode],
+        max_parallel_engineers=MODES[mode].max_parallel_engineers,
     )
     return RunCreate(idea=idea, constraints=constraints, settings=settings)
 
@@ -234,8 +245,8 @@ def eval_row(job: Job, detail: RunDetail, events: list[Event], hidden: TestRun) 
 # --- running ---------------------------------------------------------------------------------
 
 
-async def drive_run(run_id: str) -> list[Event]:
-    """Runs the orchestrator for `run_id` to its end and returns every event.
+async def drive_run(run_id: str, team: Team) -> list[Event]:
+    """Runs the orchestrator for `run_id` with `team` to its end and returns every event.
 
     Clarifying questions get QUESTION_ANSWER and the final gate is accepted, as the user
     would in the UI. Other gates do not open with auto-approve.
@@ -257,7 +268,7 @@ async def drive_run(run_id: str) -> list[Event]:
                     raise RuntimeError(f"Run {run_id} opened the {payload.gate} gate")
                 await resolve_gate(run_id, FinalApproval(gate="final"))
 
-    run_task = asyncio.create_task(execute_run(run_id), name=f"eval-run-{run_id}")
+    run_task = asyncio.create_task(execute_run(run_id, team), name=f"eval-run-{run_id}")
     follower = asyncio.create_task(follow(), name=f"eval-follow-{run_id}")
     try:
         # execute_run raises only when it could not record the run's outcome; the event
@@ -279,7 +290,7 @@ async def run_job(
 ) -> EvalRow:
     create = run_create(job.spec, job.mode, budget_usd, max_iterations)
     run = await asyncio.to_thread(runs.create_run, create)
-    events = await drive_run(run.id)
+    events = await drive_run(run.id, MODES[job.mode].team)
     detail = await asyncio.to_thread(runs.get_run_detail, run.id)
     if detail is None:
         raise RuntimeError(f"Run {run.id} disappeared from the database")
