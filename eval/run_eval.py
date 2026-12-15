@@ -200,11 +200,17 @@ def _row_from_csv(record: dict[str, str]) -> EvalRow:
     return EvalRow(**values)  # type: ignore[arg-type]
 
 
+def _last_byte(path: Path) -> bytes:
+    with path.open("rb") as file:
+        file.seek(-1, 2)
+        return file.read(1)
+
+
 def append_row(path: Path, row: EvalRow) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     new_file = not path.exists() or path.stat().st_size == 0
     # A last line without its newline would be glued to the new record.
-    needs_newline = not new_file and not path.read_bytes().endswith(b"\n")
+    needs_newline = not new_file and _last_byte(path) != b"\n"
     with path.open("a", newline="", encoding="utf-8") as file:
         if needs_newline:
             file.write("\r\n")
@@ -233,8 +239,9 @@ def condition_problems(rows: list[EvalRow], budget_usd: float, max_iterations: i
         if row.spec not in known_specs:
             problems.append(f"{where} is a spec that no longer exists")
         else:
-            current = hashes.setdefault(row.spec, spec_sha256(row.spec))
-            if row.spec_sha256 != current:
+            if row.spec not in hashes:
+                hashes[row.spec] = spec_sha256(row.spec)
+            if row.spec_sha256 != hashes[row.spec]:
                 problems.append(f"{where} ran an earlier version of the spec or its hidden tests")
     return problems
 
@@ -368,6 +375,12 @@ async def run_job(
     if detail is None:
         raise RuntimeError(f"Run {run.id} disappeared from the database")
     hidden = await asyncio.to_thread(score, client, get_settings(), job.spec, run_id=run.id)
+    # The row must describe the spec and hidden tests the run and the score really used.
+    if spec_sha256(job.spec) != spec_hash:
+        raise RuntimeError(
+            f"The spec or hidden tests of {job.spec} changed during run {run.id}, so its "
+            "score is not written. Keep eval/ unchanged while the evaluation runs."
+        )
     return eval_row(job, detail, tally, hidden, spec_hash)
 
 

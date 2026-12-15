@@ -414,6 +414,65 @@ def test_main_refuses_a_csv_of_other_conditions_without_asking(
     assert "made under other conditions" in capsys.readouterr().err
 
 
+def test_spec_hash_is_computed_once_per_spec(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+
+    def counting_hash(spec: str) -> str:
+        calls.append(spec)
+        return "h"
+
+    monkeypatch.setattr(run_eval, "spec_sha256", counting_hash)
+    rows = [
+        make_row(spec_sha256="h", repeat=1),
+        make_row(spec_sha256="h", repeat=2),
+        make_row(
+            spec_sha256="h", mode="single-agent", team="single_agent", max_parallel_engineers=1
+        ),
+        make_row(spec="lru_cache", spec_sha256="h"),
+    ]
+    calls.clear()  # make_row's default hash went through the fake too
+    assert run_eval.condition_problems(rows, 5.0, 3) == []
+    assert calls == ["word_freq", "lru_cache"]
+
+
+def test_run_job_writes_no_row_when_the_spec_changes_during_the_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hashes = iter(["before", "after"])
+
+    class FakeRuns:
+        @staticmethod
+        def create_run(body: Any) -> Any:
+            return make_detail(id="run9", settings=body.settings)
+
+        @staticmethod
+        def get_run_detail(run_id: str) -> RunDetail:
+            return make_detail(id=run_id)
+
+    async def fake_execute_run(run_id: str, team: str) -> None:
+        return None
+
+    async def fake_stream_events(run_id: str, after_seq: int) -> AsyncIterator[Event]:
+        yield make_event(1, {"type": "run_finished", "status": "succeeded"})
+
+    monkeypatch.setattr(run_eval, "spec_sha256", lambda spec: next(hashes))
+    monkeypatch.setattr(run_eval, "runs", FakeRuns)
+    monkeypatch.setattr(run_eval, "execute_run", fake_execute_run)
+    monkeypatch.setattr(run_eval, "stream_events", fake_stream_events)
+    monkeypatch.setattr(run_eval, "score", lambda client, settings, spec, *, run_id: hidden(5, 0))
+    job = run_eval.Job("word_freq", "team", 1)
+    with pytest.raises(RuntimeError, match="changed during run run9"):
+        asyncio.run(run_eval.run_job(job, None, budget_usd=5.0, max_iterations=3))
+
+
+def test_append_row_reads_only_the_last_byte(tmp_path: Path) -> None:
+    path = tmp_path / "eval.csv"
+    run_eval.append_row(path, make_row())
+    assert run_eval._last_byte(path) == b"\n"
+    path.write_bytes(b"x")
+    assert run_eval._last_byte(path) == b"x"
+
+
 @pytest.mark.parametrize("mode", list(run_eval.MODES))
 def test_run_job_runs_each_mode_with_its_team_and_settings(
     mode: str, monkeypatch: pytest.MonkeyPatch
