@@ -12,6 +12,8 @@ import argparse
 import asyncio
 import csv
 import dataclasses
+import hashlib
+import math
 import re
 import sys
 from collections.abc import Iterable
@@ -23,7 +25,7 @@ sys.path.insert(0, str(EVAL_DIR.parent / "backend"))
 sys.path.insert(0, str(EVAL_DIR))
 
 import docker  # noqa: E402
-from score import SPECS_DIR, score, spec_names  # noqa: E402
+from score import HIDDEN_TESTS_DIR, SPECS_DIR, score, spec_names  # noqa: E402
 
 from app.config import get_settings  # noqa: E402
 from app.orchestrator.run import Team, execute_run, resolve_gate, submit_answers  # noqa: E402
@@ -85,6 +87,13 @@ class EvalRow:
     spec: str
     mode: str
     repeat: int
+    # The conditions of the run. Resuming refuses a CSV made under other conditions, so one
+    # CSV is one experiment.
+    team: str
+    max_parallel_engineers: int
+    budget_usd: float
+    max_iterations: int
+    spec_sha256: str
     run_id: str
     status: str
     failure_reason: str
@@ -125,6 +134,17 @@ def parse_spec(text: str) -> tuple[str, str]:
     return idea, constraints
 
 
+def spec_sha256(spec: str) -> str:
+    """SHA-256 of the spec file and its hidden tests, so a changed benchmark is noticed."""
+    digest = hashlib.sha256((SPECS_DIR / f"{spec}.md").read_bytes())
+    hidden_dir = HIDDEN_TESTS_DIR / spec
+    for path in sorted(hidden_dir.rglob("*")):
+        if path.is_file() and "__pycache__" not in path.parts:
+            digest.update(b"\0" + path.relative_to(hidden_dir).as_posix().encode() + b"\0")
+            digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
 def run_create(spec: str, mode: str, budget_usd: float, max_iterations: int) -> RunCreate:
     idea, constraints = parse_spec((SPECS_DIR / f"{spec}.md").read_text(encoding="utf-8"))
     settings = RunSettings(
@@ -137,6 +157,11 @@ def run_create(spec: str, mode: str, budget_usd: float, max_iterations: int) -> 
 
 
 def plan_jobs(specs: list[str], modes: list[str], repeats: int) -> list[Job]:
+    """Every spec x mode x repeat. Names given twice are refused: each would be a paid run."""
+    for kind, names in (("spec", specs), ("mode", modes)):
+        repeated = sorted({name for name in names if names.count(name) > 1})
+        if repeated:
+            raise ValueError(f"Each {kind} can be named only once: {', '.join(repeated)}")
     return [
         Job(spec, mode, repeat)
         for spec in specs
@@ -177,12 +202,41 @@ def _row_from_csv(record: dict[str, str]) -> EvalRow:
 
 def append_row(path: Path, row: EvalRow) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    new_file = not path.exists()
+    new_file = not path.exists() or path.stat().st_size == 0
+    # A last line without its newline would be glued to the new record.
+    needs_newline = not new_file and not path.read_bytes().endswith(b"\n")
     with path.open("a", newline="", encoding="utf-8") as file:
+        if needs_newline:
+            file.write("\r\n")
         writer = csv.DictWriter(file, fieldnames=CSV_FIELDS)
         if new_file:
             writer.writeheader()
         writer.writerow(dataclasses.asdict(row))
+
+
+def condition_problems(rows: list[EvalRow], budget_usd: float, max_iterations: int) -> list[str]:
+    """How the rows' conditions differ from the current options, modes and specs."""
+    problems = []
+    hashes: dict[str, str] = {}
+    known_specs = set(spec_names())
+    for row in rows:
+        where = f"{row.spec} / {row.mode} / repeat {row.repeat}"
+        if row.budget_usd != budget_usd:
+            problems.append(f"{where} ran with --budget-usd {row.budget_usd}")
+        if row.max_iterations != max_iterations:
+            problems.append(f"{where} ran with --max-iterations {row.max_iterations}")
+        mode = MODES.get(row.mode)
+        if mode is None:
+            problems.append(f"{where} is a mode that no longer exists")
+        elif (row.team, row.max_parallel_engineers) != (mode.team, mode.max_parallel_engineers):
+            problems.append(f"{where} ran the mode with other settings")
+        if row.spec not in known_specs:
+            problems.append(f"{where} is a spec that no longer exists")
+        else:
+            current = hashes.setdefault(row.spec, spec_sha256(row.spec))
+            if row.spec_sha256 != current:
+                problems.append(f"{where} ran an earlier version of the spec or its hidden tests")
+    return problems
 
 
 def pending_jobs(jobs: list[Job], done: Iterable[EvalRow]) -> list[Job]:
@@ -200,62 +254,80 @@ def cost_per_run(done: list[EvalRow], default_usd: float) -> tuple[float, str]:
 # --- metrics ---------------------------------------------------------------------------------
 
 
-def eval_row(job: Job, detail: RunDetail, events: list[Event], hidden: TestRun) -> EvalRow:
-    """One CSV row from a finished run, its events and its hidden-test result."""
+@dataclass
+class RunTally:
+    """What the CSV needs from a run's events, counted as they stream past."""
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+    human_interventions: int = 0
+    events: int = 0
+
+    def add(self, event: Event) -> None:
+        self.events += 1
+        payload = event.payload
+        if payload.type == "usage":
+            self.input_tokens += (
+                payload.input_tokens
+                + payload.cache_read_input_tokens
+                + payload.cache_creation_input_tokens
+            )
+            self.output_tokens += payload.output_tokens
+        elif payload.type == "questions_asked":
+            self.human_interventions += len(payload.questions)
+        elif payload.type == "gate_opened" and payload.gate != "final":
+            self.human_interventions += 1
+
+
+def eval_row(
+    job: Job, detail: RunDetail, tally: RunTally, hidden: TestRun, spec_hash: str
+) -> EvalRow:
+    """One CSV row from a finished run, its event tally and its hidden-test result."""
     if detail.finished_at is None:
         raise ValueError(f"Run {detail.id} has not finished")
     total = hidden.passed + hidden.failed
     if total == 0:
         raise ValueError(f"The hidden tests of {job.spec} ran no test for run {detail.id}")
-    input_tokens = output_tokens = interventions = 0
-    for event in events:
-        payload = event.payload
-        if payload.type == "usage":
-            input_tokens += (
-                payload.input_tokens
-                + payload.cache_read_input_tokens
-                + payload.cache_creation_input_tokens
-            )
-            output_tokens += payload.output_tokens
-        elif payload.type == "questions_asked":
-            interventions += len(payload.questions)
-        elif payload.type == "gate_opened" and payload.gate != "final":
-            interventions += 1
     report = detail.test_report
     return EvalRow(
         spec=job.spec,
         mode=job.mode,
         repeat=job.repeat,
+        team=MODES[job.mode].team,
+        max_parallel_engineers=detail.settings.max_parallel_engineers,
+        budget_usd=detail.settings.budget_usd,
+        max_iterations=detail.settings.max_iterations,
+        spec_sha256=spec_hash,
         run_id=detail.id,
         status=detail.status,
         failure_reason=detail.failure_reason or "",
         hidden_passed=hidden.passed,
         hidden_failed=hidden.failed,
-        hidden_pass_rate=round(hidden.passed / total, 4),
+        hidden_pass_rate=hidden.passed / total,
         tests_green=report is not None and report.failed == 0,
         fix_rounds=max((task.iteration for task in detail.tasks), default=0),
-        input_tokens=input_tokens,
-        output_tokens=output_tokens,
+        input_tokens=tally.input_tokens,
+        output_tokens=tally.output_tokens,
         cost_usd=round(detail.cost_usd, 6),
         wall_clock_s=round((detail.finished_at - detail.created_at).total_seconds(), 1),
-        human_interventions=interventions,
+        human_interventions=tally.human_interventions,
     )
 
 
 # --- running ---------------------------------------------------------------------------------
 
 
-async def drive_run(run_id: str, team: Team) -> list[Event]:
-    """Runs the orchestrator for `run_id` with `team` to its end and returns every event.
+async def drive_run(run_id: str, team: Team) -> RunTally:
+    """Runs the orchestrator for `run_id` with `team` to its end and tallies its events.
 
     Clarifying questions get QUESTION_ANSWER and the final gate is accepted, as the user
     would in the UI. Other gates do not open with auto-approve.
     """
-    events: list[Event] = []
+    tally = RunTally()
 
     async def follow() -> None:
         async for event in stream_events(run_id, 0):
-            events.append(event)
+            tally.add(event)
             payload = event.payload
             if payload.type == "questions_asked":
                 answers = [
@@ -282,20 +354,21 @@ async def drive_run(run_id: str, team: Team) -> list[Event]:
         for task in (run_task, follower):
             task.cancel()
         await asyncio.gather(run_task, follower, return_exceptions=True)
-    return events
+    return tally
 
 
 async def run_job(
     job: Job, client: docker.DockerClient, budget_usd: float, max_iterations: int
 ) -> EvalRow:
+    spec_hash = spec_sha256(job.spec)
     create = run_create(job.spec, job.mode, budget_usd, max_iterations)
     run = await asyncio.to_thread(runs.create_run, create)
-    events = await drive_run(run.id, MODES[job.mode].team)
+    tally = await drive_run(run.id, MODES[job.mode].team)
     detail = await asyncio.to_thread(runs.get_run_detail, run.id)
     if detail is None:
         raise RuntimeError(f"Run {run.id} disappeared from the database")
     hidden = await asyncio.to_thread(score, client, get_settings(), job.spec, run_id=run.id)
-    return eval_row(job, detail, events, hidden)
+    return eval_row(job, detail, tally, hidden, spec_hash)
 
 
 async def run_jobs(jobs: list[Job], csv_path: Path, budget_usd: float, max_iterations: int) -> None:
@@ -334,9 +407,29 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     if args.repeats < 1:
         parser.error("--repeats must be at least 1")
+    if not math.isfinite(args.cost_per_run) or args.cost_per_run < 0:
+        parser.error("--cost-per-run must be a finite number of at least 0")
+    try:
+        # The same checks a run's settings get, before anything is asked or spent.
+        RunSettings(budget_usd=args.budget_usd, max_iterations=args.max_iterations)
+        plan = plan_jobs(args.specs, args.modes, args.repeats)
+    except ValueError as error:
+        parser.error(str(error))
+    if not plan:
+        parser.error(f"There is nothing to run: no specs in {SPECS_DIR}")
 
     done = read_rows(args.csv)
-    todo = pending_jobs(plan_jobs(args.specs, args.modes, args.repeats), done)
+    problems = condition_problems(done, args.budget_usd, args.max_iterations)
+    if problems:
+        shown = "; ".join(problems[:5])
+        more = f" (and {len(problems) - 5} more)" if len(problems) > 5 else ""
+        print(
+            f"{args.csv} was made under other conditions: {shown}{more}. Use the same "
+            "options, or move the file away to start a new evaluation.",
+            file=sys.stderr,
+        )
+        return 2
+    todo = pending_jobs(plan, done)
     if not todo:
         print(f"Every run is already in {args.csv}.")
         return 0

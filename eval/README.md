@@ -50,12 +50,12 @@ uv run python ../eval/run_eval.py --repeats 3
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--specs` | every spec | Specs to run |
-| `--modes` | every mode | Modes to run |
+| `--specs` | every spec | Specs to run, each named once |
+| `--modes` | every mode | Modes to run, each named once |
 | `--repeats` | 1 | Runs per spec and mode |
-| `--budget-usd` | 5.0 | Spending limit of each run |
-| `--max-iterations` | 3 | Build, test and review rounds per run |
-| `--cost-per-run` | 1.0 | Estimate per run while the CSV has no finished runs; after that, the mean cost of the finished runs is used |
+| `--budget-usd` | 5.0 | Spending limit of each run, checked like the run settings (above 0, at most 50) |
+| `--max-iterations` | 3 | Build, test and review rounds per run (1 to 5) |
+| `--cost-per-run` | 1.0 | Estimate per run, a finite number of at least 0, while the CSV has no finished runs; after that, the mean cost of the finished runs is used |
 | `--csv` | `docs/report/eval.csv` | Where rows are appended |
 | `--yes` | off | Start without asking |
 
@@ -72,14 +72,19 @@ The API always runs the full team. The other teams are reached only through the 
 
 Each run goes through the real orchestrator in this process and is stored in the backend's local database. The run's clarifying questions get a fixed "no further preference" answer, and the final result is accepted. When the run ends, its workspace is scored against the hidden tests and one row is appended to the CSV. Rows already in the CSV are skipped, so after an interruption the same command continues where it stopped. A run interrupted halfway has no row and is run again.
 
+One CSV is one experiment. Every row records its conditions: the mode's team and parallel engineers, `--budget-usd`, `--max-iterations`, and a SHA-256 of the spec file and its hidden tests. Before anything is asked or spent, the runner checks every row in the CSV against the current options, modes and specs. If any differs, it stops with exit code 2 and names the rows. Use the same options, or move the CSV away to start a new evaluation. A plan with nothing in it (no specs) is an error, not "every run is done".
+
 CSV columns, one row per run:
 
 | Column | Meaning |
 |---|---|
 | `spec`, `mode`, `repeat` | Which run of the matrix this is |
+| `team`, `max_parallel_engineers` | The orchestrator team and engineers the mode ran with |
+| `budget_usd`, `max_iterations` | The run's spending limit and round cap |
+| `spec_sha256` | SHA-256 of the spec file and its hidden tests at the time of the run |
 | `run_id` | The run, for `score.py run` and the run page |
 | `status`, `failure_reason` | How the run ended |
-| `hidden_passed`, `hidden_failed`, `hidden_pass_rate` | Hidden-test result of the final workspace, also for failed runs |
+| `hidden_passed`, `hidden_failed`, `hidden_pass_rate` | Hidden-test result of the final workspace, also for failed runs; the rate is not rounded |
 | `tests_green` | Whether the team's own last test run passed |
 | `fix_rounds` | Rounds after the first build, caused by failing tests or review changes. For a run that succeeded, the rounds it took to get to green |
 | `input_tokens`, `output_tokens` | Every Claude response of the run; input includes cached and cache-write tokens |
@@ -89,7 +94,13 @@ CSV columns, one row per run:
 
 ### Charts
 
-`charts.py` writes `pass_rate.png`, `cost.png` and `fix_rounds.png` next to the CSV. Each chart shows the mean per mode. It needs matplotlib, which the backend does not depend on, so it is added for this command only:
+`charts.py` writes three charts next to the CSV, one bar per mode, each labelled with its number of runs:
+
+- `pass_rate.png`: the mean hidden-test pass rate. Each run's rate is computed from its passed and failed counts, and only the label is rounded.
+- `cost.png`: the mean cost per run.
+- `fix_rounds.png`: the mean fix rounds to green, over the runs whose tests went green only. The label gives that number of runs, or "no green run".
+
+It needs matplotlib, which the backend does not depend on, so it is added for this command only:
 
 ```
 uv run --with matplotlib python ../eval/charts.py
