@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 
 import { createRun, CreateRunError } from "../api/runs";
+import { usePageTitle } from "../pageTitle";
 
 // The limits mirror RunCreate and RunSettings on the server.
 const IDEA_MIN = 10;
@@ -56,6 +57,7 @@ function focusFirst(errors: Errors) {
 }
 
 export function NewProjectPage() {
+  usePageTitle("New project");
   const navigate = useNavigate();
   const [idea, setIdea] = useState("");
   const [constraints, setConstraints] = useState("");
@@ -122,94 +124,118 @@ export function NewProjectPage() {
         </p>
       </section>
 
-      <form className="project-form" onSubmit={submit} noValidate>
-        <TextArea
-          id="idea"
-          label="Your idea"
-          hint="For example: a command-line to-do list that saves tasks to a file."
-          rows={6}
-          value={idea}
-          max={IDEA_MAX}
-          error={errors.idea}
-          onChange={edit("idea", setIdea)}
-          required
-        />
-
-        <TextArea
-          id="constraints"
-          label="Requirements (optional)"
-          hint="Language, libraries to avoid, anything the team must respect."
-          rows={3}
-          value={constraints}
-          max={CONSTRAINTS_MAX}
-          error={errors.constraints}
-          onChange={edit("constraints", setConstraints)}
-        />
-
-        <div className="field field-narrow">
-          <label htmlFor="budget">Spending limit in US dollars</label>
-          <input
-            id="budget"
-            type="number"
-            inputMode="decimal"
-            min="0"
-            max={BUDGET_MAX}
-            step="any"
-            value={budget}
-            onChange={(event) => edit("budget", setBudget)(event.target.value)}
-            aria-invalid={errors.budget !== undefined}
-            aria-describedby="budget-help"
+      <div className="new-project">
+        <form className="project-form" onSubmit={submit} noValidate>
+          <TextArea
+            id="idea"
+            label="Your idea"
+            hint="For example: a command-line to-do list that saves tasks to a file."
+            rows={6}
+            value={idea}
+            max={IDEA_MAX}
+            error={errors.idea}
+            onChange={edit("idea", setIdea)}
+            required
           />
-          <p id="budget-help" className={errors.budget ? "field-error" : "field-hint"}>
-            {errors.budget ?? "The team stops when the cost reaches this amount."}
-          </p>
-        </div>
 
-        <label className="toggle">
-          <input
-            type="checkbox"
-            checked={autoApprove}
-            onChange={(event) => setAutoApprove(event.target.checked)}
+          <TextArea
+            id="constraints"
+            label="Requirements (optional)"
+            hint="Language, libraries to avoid, anything the team must respect."
+            rows={3}
+            value={constraints}
+            max={CONSTRAINTS_MAX}
+            error={errors.constraints}
+            onChange={edit("constraints", setConstraints)}
           />
-          <span>
-            Continue without asking me
-            <span className="field-hint">
-              Skips your approval of the plan and the design before coding starts.
-            </span>
-          </span>
-        </label>
 
-        <details className="advanced">
-          <summary>Advanced settings</summary>
-          <div className="advanced-body">
-            <Choice
-              id="engineers"
-              label="Engineers working at once"
-              value={engineers}
-              max={4}
-              onChange={setEngineers}
+          <div className="field field-narrow">
+            <label htmlFor="budget">Spending limit in US dollars</label>
+            <input
+              id="budget"
+              type="number"
+              inputMode="decimal"
+              min="0"
+              max={BUDGET_MAX}
+              step="any"
+              value={budget}
+              onChange={(event) => edit("budget", setBudget)(event.target.value)}
+              aria-invalid={errors.budget !== undefined}
+              aria-describedby="budget-help"
             />
-            <Choice
-              id="rounds"
-              label="Rounds of testing and fixing"
-              value={rounds}
-              max={5}
-              onChange={setRounds}
-            />
+            <p id="budget-help" className={errors.budget ? "field-error" : "field-hint"}>
+              {errors.budget ?? "The team stops when the cost reaches this amount."}
+            </p>
           </div>
-        </details>
 
-        {failure && (
-          <p className="form-failure" role="alert">
-            {failure}
-          </p>
-        )}
+          <label className="toggle">
+            <input
+              type="checkbox"
+              checked={autoApprove}
+              onChange={(event) => setAutoApprove(event.target.checked)}
+            />
+            <span>
+              Continue without asking me
+              <span className="field-hint">
+                Skips your approval of the plan and the design before coding starts.
+              </span>
+            </span>
+          </label>
 
-        <button type="submit" className="button-primary" disabled={create.isPending}>
-          {create.isPending ? "Starting…" : "Start building"}
-        </button>
-      </form>
+          <details className="advanced">
+            <summary>Advanced settings</summary>
+            <div className="advanced-body">
+              <Choice
+                id="engineers"
+                label="Engineers working at once"
+                value={engineers}
+                max={4}
+                onChange={setEngineers}
+              />
+              <Choice
+                id="rounds"
+                label="Rounds of testing and fixing"
+                value={rounds}
+                max={5}
+                onChange={setRounds}
+              />
+            </div>
+          </details>
+
+          {failure && (
+            <p className="form-failure" role="alert">
+              {failure}
+            </p>
+          )}
+
+          <button type="submit" className="button-primary" disabled={create.isPending}>
+            {create.isPending ? "Starting…" : "Start building"}
+          </button>
+        </form>
+        <Guide />
+      </div>
     </>
+  );
+}
+
+/** What happens after the form is sent, and how to describe a program well. */
+function Guide() {
+  return (
+    <aside className="guide" aria-labelledby="guide-title">
+      <h2 id="guide-title">How it works</h2>
+      <ol className="guide-steps">
+        <li>The product manager turns your idea into a plan. You can read and edit it.</li>
+        <li>The architect splits the work, and the engineers write the code.</li>
+        <li>The tester and the reviewer check it and send problems back for fixing.</li>
+        <li>You accept the result and download the finished project.</li>
+      </ol>
+      <h3>Writing a good idea</h3>
+      <ul className="guide-tips">
+        <li>Say what goes in and what comes out.</li>
+        <li>Name the main commands or functions.</li>
+        <li>Keep it to one small tool or library.</li>
+      </ul>
+    </aside>
   );
 }
 

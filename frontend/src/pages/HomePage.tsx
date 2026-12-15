@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import { Link } from "react-router";
 
 import { SystemCheck } from "../components/SystemCheck";
+import { usePageTitle } from "../pageTitle";
 
 const TEAM = [
   {
@@ -32,9 +33,10 @@ const TEAM = [
 ];
 
 export function HomePage() {
+  usePageTitle(null);
   return (
     <>
-      <section className="intro">
+      <section className="intro intro-hero">
         <h1>Describe a program. A team of AI agents builds and tests it.</h1>
         <p className="lede">
           You approve the plan before any code is written, then watch each agent work. When the

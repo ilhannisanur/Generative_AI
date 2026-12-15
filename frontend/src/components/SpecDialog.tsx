@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { Spec } from "../api/runs";
 import { Dialog } from "./Dialog";
 import { type Errors, Field, type Row, RowsField, useFocusFirstError } from "./Field";
+import { Prose } from "./Prose";
 import type { Sending } from "./UserRequestCard";
 
 /** The keys of the criteria are their IDs on the server. */
@@ -147,25 +148,33 @@ export function SpecDialog({ spec, onApprove, ...sending }: Props) {
 function SpecText({ spec }: { spec: Spec }) {
   return (
     <div className="document">
-      <p>{spec.summary}</p>
+      <p>
+        <Prose text={spec.summary} />
+      </p>
       <h3>User stories</h3>
       <ul>
         {spec.user_stories.map((story, index) => (
-          <li key={index}>{story}</li>
+          <li key={index}>
+            <Prose text={story} />
+          </li>
         ))}
       </ul>
       <h3>What it must do</h3>
       <ol>
         {spec.acceptance_criteria.map(({ id, text }) => (
-          <li key={id}>{text}</li>
+          <li key={id}>
+            <Prose text={text} />
+          </li>
         ))}
       </ol>
       {spec.out_of_scope.length > 0 && (
         <>
           <h3>Not included</h3>
-          <ul>
+          <ul className="document-muted">
             {spec.out_of_scope.map((text, index) => (
-              <li key={index}>{text}</li>
+              <li key={index}>
+                <Prose text={text} />
+              </li>
             ))}
           </ul>
         </>

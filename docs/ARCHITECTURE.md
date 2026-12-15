@@ -77,10 +77,11 @@ Every path argument is resolved and rejected if it escapes `/workspace`.
 ## Sandbox
 
 - Image `sandbox/Dockerfile`: Python 3.12, Node 24, git, a non-root user.
-- One container per run, started at run creation and removed when the run ends.
+- One container per run, started at run creation and removed when the run ends (after the user accepts or cancels it at the final gate).
 - Limits: CPU and memory caps, `pids_limit`, per-command timeout (default 120 s), all capabilities dropped, `no-new-privileges`.
 - Read-only root filesystem. The run's named volume `devteam-ws-<run id>` at `/workspace` is the only persistent writable location; `/tmp` and the home directory are small tmpfs mounts so `pip install --user` works. The volume outlives the container, so a finished run's files stay browsable.
 - Network is enabled so agents can install packages from PyPI/npm. Commands run as the non-root user `sandbox`.
+- Preview: the container's port 8000 is published on the host's loopback interface only, on a port Docker picks (`Sandbox.preview_host_port()`). When a run reaches the final gate with an `index.html` at the workspace root, the orchestrator serves `/workspace` there with `python -m http.server`, as the sandbox user. The container stays until the user accepts or cancels, so the preview works while the run waits for acceptance.
 - Managed from the backend with the `docker` Python SDK (`backend/app/sandbox/container.py`). Under Docker Compose the backend reaches the host's Docker through the mounted socket.
 
 ## Contracts (frozen at the end of M0)

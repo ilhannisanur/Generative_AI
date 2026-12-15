@@ -25,7 +25,9 @@ export const TaskBoard = memo(function TaskBoard({ tasks, engineers, ended }: Pr
   if (tasks.length === 0) {
     return (
       <p className="run-empty">
-        {ended ? "No tasks were planned." : "Tasks appear here once the design is ready."}
+        {ended
+          ? "The project ended before any tasks were planned."
+          : "Tasks appear here once the design is ready."}
       </p>
     );
   }

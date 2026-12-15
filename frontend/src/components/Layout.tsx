@@ -1,4 +1,4 @@
-import { Link, Outlet } from "react-router";
+import { Link, NavLink, Outlet } from "react-router";
 
 export function Layout() {
   return (
@@ -8,6 +8,12 @@ export function Layout() {
           <span className="wordmark-mark" aria-hidden="true" />
           AI Software Development Team
         </Link>
+        <nav className="topnav" aria-label="Main">
+          <NavLink to="/runs" end>
+            Your projects
+          </NavLink>
+          <NavLink to="/new">New project</NavLink>
+        </nav>
       </header>
       <main className="page">
         <Outlet />

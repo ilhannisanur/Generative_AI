@@ -14,7 +14,9 @@ export const TestsPanel = memo(function TestsPanel({ latest, taskTitles, ended }
   if (!latest) {
     return (
       <p className="run-empty">
-        {ended ? "The tests were never run." : "Results appear here after the first test run."}
+        {ended
+          ? "The project ended before the tests ran."
+          : "Results appear here after the first test run."}
       </p>
     );
   }

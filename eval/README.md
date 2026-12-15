@@ -8,6 +8,8 @@ Small project specs for evaluating the agent team, each with hidden acceptance t
 | `hidden_tests/<name>/` | pytest suite run from the workspace root. Never copied into a run's workspace while the run is going. |
 | `reference/<name>/` | Hand-written solution. It passes its hidden suite, so a failing score means the agents failed, not the test. |
 | `score.py` | The scorer. |
+| `run_eval.py` | Runs the evaluation matrix and writes `docs/report/eval.csv`. |
+| `charts.py` | Draws the report charts from that CSV. |
 
 Specs: `csv_stats`, `expense_splitter`, `lru_cache`, `markdown_to_html`, `rate_limiter`, `tip_calculator_page` (a small web page: HTML checked with Python's parser, `tip.js` run in Node), `todo_cli`, `url_shortener`, `word_freq`.
 
@@ -37,3 +39,54 @@ For each spec it prints `<spec>: <n> passed, <n> failed` and the failing tests w
 4. The sandbox and its volume are removed.
 
 `score()` in `score.py` is the same step as a function, for the evaluation matrix.
+
+## Evaluation matrix
+
+`run_eval.py` runs every spec in every mode, a number of times each, with auto-approve. It calls the Claude API, so it costs money. Before starting it prints how many runs are left and their estimated cost, and asks. Run it from `backend/` with the same credentials as the backend and the sandbox image built:
+
+```
+uv run python ../eval/run_eval.py --repeats 3
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--specs` | every spec | Specs to run |
+| `--modes` | every mode | Modes to run |
+| `--repeats` | 1 | Runs per spec and mode |
+| `--budget-usd` | 5.0 | Spending limit of each run |
+| `--max-iterations` | 3 | Build, test and review rounds per run |
+| `--cost-per-run` | 1.0 | Estimate per run while the CSV has no finished runs; after that, the mean cost of the finished runs is used |
+| `--csv` | `docs/report/eval.csv` | Where rows are appended |
+| `--yes` | off | Start without asking |
+
+Modes:
+
+| Mode | Settings |
+|---|---|
+| `team` | The full team with 2 parallel engineers |
+| `team-1-engineer` | The full team with 1 engineer |
+
+Each run goes through the real orchestrator in this process and is stored in the backend's local database. The run's clarifying questions get a fixed "no further preference" answer, and the final result is accepted. When the run ends, its workspace is scored against the hidden tests and one row is appended to the CSV. Rows already in the CSV are skipped, so after an interruption the same command continues where it stopped. A run interrupted halfway has no row and is run again.
+
+CSV columns, one row per run:
+
+| Column | Meaning |
+|---|---|
+| `spec`, `mode`, `repeat` | Which run of the matrix this is |
+| `run_id` | The run, for `score.py run` and the run page |
+| `status`, `failure_reason` | How the run ended |
+| `hidden_passed`, `hidden_failed`, `hidden_pass_rate` | Hidden-test result of the final workspace, also for failed runs |
+| `tests_green` | Whether the team's own last test run passed |
+| `fix_rounds` | Rounds after the first build, caused by failing tests or review changes. For a run that succeeded, the rounds it took to get to green |
+| `input_tokens`, `output_tokens` | Every Claude response of the run; input includes cached and cache-write tokens |
+| `cost_usd` | The run's cost |
+| `wall_clock_s` | Seconds from creating the run to its end |
+| `human_interventions` | Clarifying questions asked, plus any gate other than the final one |
+
+### Charts
+
+`charts.py` writes `pass_rate.png`, `cost.png` and `fix_rounds.png` next to the CSV. Each chart shows the mean per mode. It needs matplotlib, which the backend does not depend on, so it is added for this command only:
+
+```
+uv run --with matplotlib python ../eval/charts.py
+```

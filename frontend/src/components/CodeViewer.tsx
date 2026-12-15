@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
+import { Skeleton } from "./Skeleton";
+
 type Monaco = typeof import("../run/monaco").monaco;
 
 /** Monaco takes the language from the file name. It has no plain JSON highlighting without a
@@ -29,6 +31,7 @@ export function CodeViewer({ path, content }: { path: string; content: string })
     const model = monaco.editor.createModel("", languageFor(path), monaco.Uri.file(path));
     const created = monaco.editor.create(container.current, {
       model,
+      theme: "devteam",
       readOnly: true,
       domReadOnly: true,
       ariaLabel: `Contents of ${path}`,
@@ -62,6 +65,6 @@ export function CodeViewer({ path, content }: { path: string; content: string })
   if (failed) {
     return <p className="viewer-message">The code viewer couldn't load. Reload the page.</p>;
   }
-  if (!monaco) return <p className="viewer-message">Opening the file…</p>;
+  if (!monaco) return <Skeleton label="Opening the file…" lines={6} className="skeleton-code" />;
   return <div ref={container} className="code-viewer" />;
 }

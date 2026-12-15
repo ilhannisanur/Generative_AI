@@ -6,6 +6,7 @@ import docker
 import pytest
 
 from app.config import get_settings
+from app.llm.cost import BudgetExceeded
 from app.llm.errors import AgentError
 from app.orchestrator.scheduler import normalize_path, ready_tasks, run_tasks
 from app.sandbox.container import Sandbox, volume_name
@@ -86,19 +87,47 @@ def test_stuck_tasks_raise_a_readable_error() -> None:
         asyncio.run(run_tasks(tasks, 2, unused_sandbox(), never_runs, ignore_update))
     assert error.value.reason == (
         "The build cannot continue: some tasks can never start because of their "
-        "dependencies (T1 waits for T2; T2 waits for T1)."
+        'dependencies ("Build T1" waits for "Build T2"; "Build T2" waits for "Build T1").'
     )
 
 
 def test_unknown_dependency_is_named() -> None:
     tasks = [make_task("T1", ["a.py"], ["T9"])]
-    with pytest.raises(AgentError, match="T1 depends on unknown tasks T9"):
+    with pytest.raises(AgentError, match='"Build T1" depends on a task that is not in the plan'):
         asyncio.run(run_tasks(tasks, 2, unused_sandbox(), never_runs, ignore_update))
 
 
 def test_nothing_pending_returns_no_results() -> None:
     tasks = [make_task("T1", ["a.py"], status="done")]
     assert asyncio.run(run_tasks(tasks, 1, unused_sandbox(), never_runs, ignore_update)) == []
+
+
+def test_budget_stop_cancels_running_tasks_and_keeps_its_reason() -> None:
+    budget = "The run stopped because it used its $1.00 budget (spent $1.02)."
+    updates: list[tuple[str, TaskStatus]] = []
+    cancelled: list[str] = []
+
+    async def run_one(task: Task, ctx: ToolContext) -> TaskResult:
+        try:
+            if task.id == "T1":
+                await asyncio.sleep(0.05)
+                raise BudgetExceeded(budget)
+            await asyncio.sleep(30)  # T2 would spend more if it were not cancelled
+            raise AssertionError("T2 was not cancelled")
+        except asyncio.CancelledError:
+            cancelled.append(task.id)
+            raise
+
+    async def on_update(task: Task) -> None:
+        updates.append((task.id, task.status))
+
+    tasks = [make_task("T1", ["a.py"]), make_task("T2", ["b.py"]), make_task("T3", ["c.py"])]
+    with pytest.raises(BudgetExceeded) as error:
+        asyncio.run(run_tasks(tasks, 2, unused_sandbox(), run_one, on_update))
+    assert error.value.reason == budget  # once, not wrapped in a task failure
+    assert cancelled == ["T2"]
+    assert ("T1", "failed") in updates
+    assert not any(task_id == "T3" for task_id, _ in updates)
 
 
 @pytest.mark.parametrize(
@@ -266,7 +295,7 @@ def test_failed_task_fails_the_phase_after_running_tasks_finish(sandbox: Sandbox
     ]
     with pytest.raises(AgentError) as error:
         asyncio.run(run_tasks(tasks, 2, sandbox, recorder.run_one, recorder.on_update))
-    assert error.value.reason == "Task T1 (Build T1) failed: T1 could not finish"
+    assert error.value.reason == 'The task "Build T1" failed: T1 could not finish'
     assert recorder.started == ["T1", "T2"]
     assert ("T1", "failed") in recorder.updates
     assert ("T2", "done") in recorder.updates
@@ -282,7 +311,7 @@ def test_writes_outside_owned_files_fail_the_task(sandbox: Sandbox) -> None:
     with pytest.raises(AgentError) as error:
         asyncio.run(run_tasks(tasks, 1, sandbox, recorder.run_one, recorder.on_update))
     assert error.value.reason == (
-        "Task T1 (Build T1) failed: Task T1 (Build T1) changed files it does not own: sneaky.py."
+        'The task "Build T1" failed: it changed files it does not own: sneaky.py.'
     )
     assert recorder.updates == [("T1", "in_progress"), ("T1", "failed")]
 

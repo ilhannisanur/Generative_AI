@@ -6,6 +6,7 @@ import type { Step } from "../run/timeline";
 import { CodeViewer } from "./CodeViewer";
 import { DiffView } from "./DiffView";
 import { FileTree } from "./FileTree";
+import { Skeleton } from "./Skeleton";
 
 // The server runs on this machine, and each retry would start a container to read the files,
 // so failures are retried only when the user asks.
@@ -80,7 +81,9 @@ function Files({ runId, version, working, selected, onSelect }: FilesProps) {
 
   const waiting = <p className="run-empty">Files appear here after the first step is saved.</p>;
   if (!files.data) {
-    if (!files.isError) return <p className="run-empty">Loading the files…</p>;
+    if (!files.isError) {
+      return <Skeleton label="Loading the files…" lines={6} className="skeleton-panel" />;
+    }
     // Not found: the project has no workspace, either not yet or not at all.
     if (files.error instanceof WorkspaceError && files.error.status === 404) {
       return working ? waiting : <p className="run-empty">This project has no files.</p>;
@@ -140,7 +143,9 @@ function Changes({ runId, steps, ended, chosen, onChoose }: ChangesProps) {
   if (!step) {
     return (
       <p className="run-empty">
-        {ended ? "No changes were saved." : "Changes appear here after the first step is saved."}
+        {ended
+          ? "The project ended before any changes were saved."
+          : "Changes appear here after the first step is saved."}
       </p>
     );
   }
@@ -195,7 +200,7 @@ function Diff({ runId, step }: { runId: string; step: Step }) {
       ) : diff.isError ? (
         <Failure error={diff.error} retry={() => void diff.refetch()} />
       ) : (
-        <p className="viewer-message">Loading the changes…</p>
+        <Skeleton label="Loading the changes…" lines={6} className="skeleton-code" />
       )}
     </>
   );

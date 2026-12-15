@@ -1,6 +1,14 @@
 /** The one place that turns run states, events and tools into words for the user. */
 
-import type { Review, ReviewComment, RunDetail, RunEvent, Task, TestFailure } from "../api/runs";
+import type {
+  Review,
+  ReviewComment,
+  Run,
+  RunDetail,
+  RunEvent,
+  Task,
+  TestFailure,
+} from "../api/runs";
 
 export type Payload = RunEvent["payload"];
 export type Agent = NonNullable<RunEvent["agent"]>;
@@ -50,6 +58,28 @@ export function describeStep(
   };
 }
 
+const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+
+export function formatCost(amount: number): string {
+  return dollars.format(amount);
+}
+
+/** The first line of the user's idea, cut to at most `max` characters. */
+export function headline(idea: string, max: number): string {
+  const [first = ""] = idea.split("\n", 1);
+  return first.length > max ? `${first.slice(0, max).trimEnd()}…` : first;
+}
+
+/** How long something took, in the two largest units that matter. */
+export function formatDuration(milliseconds: number): string {
+  const minutes = Math.floor(milliseconds / 60_000);
+  if (minutes < 1) return "Under a minute";
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} h ${minutes % 60} min`;
+  return `${plural(Math.floor(hours / 24), "day")} ${hours % 24} h`;
+}
+
 export const NOT_STARTED = "Getting ready";
 
 export const PHASES: Record<Phase, string> = {
@@ -77,6 +107,17 @@ export const WAITING: Record<Waiting, string> = {
   final: "Waiting for you to accept the result",
   answers: "Waiting for your answers",
 };
+
+/** Where a run stands, in a few words, for the list of projects. */
+export function outcome({ status, phase, open_gate }: Run): { text: string; tone: Tone } {
+  if (status === "running") return { text: PHASES[phase], tone: "neutral" };
+  // A run that waits without an open gate waits for answers to the questions.
+  if (status === "waiting_for_user") {
+    return { text: WAITING[open_gate ?? "answers"], tone: "neutral" };
+  }
+  const { status: text, tone } = ENDINGS[status];
+  return { text, tone };
+}
 
 /** The card that asks the user to act. */
 export const REQUESTS: Record<Waiting, { title: string; text: string; action: string }> = {
@@ -107,13 +148,13 @@ export const ENDINGS: Record<EndStatus, Ending> = {
   succeeded: {
     status: "Finished",
     title: "Your project is finished.",
-    text: "The team handed in its work.",
+    text: "Download it above, or read the files at the bottom of this page.",
     tone: "good",
   },
   failed: {
     status: "Stopped",
     title: "The team couldn't finish your project.",
-    text: "The server didn't say why. Start a new project to try again.",
+    text: "The server didn't say why.",
     tone: "bad",
   },
   cancelled: {
@@ -187,6 +228,12 @@ export function describeFailure({ test, message }: TestFailure): {
   };
 }
 
+/** The server's reason for a failed run, without its internal name for a test command that
+ * failed as a whole. */
+export function readableReason(reason: string): string {
+  return reason.replaceAll(`the test ${WHOLE_RUN}`, "the test run as a whole");
+}
+
 export function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
@@ -225,7 +272,10 @@ export function describeEvent(payload: Payload, taskTitles: Record<string, strin
       return note("The work is ready", "good", [payload.result.summary, payload.result.notes]);
     case "test_report_submitted": {
       const { passed, failed, exit_code, failures } = payload.report;
-      const details = failures.map((failure) => `${failure.test}: ${failure.message}`);
+      const details = failures.map((failure) => {
+        const { isTest, name, output } = describeFailure(failure);
+        return isTest ? `${name}: ${output}` : `${name}\n${output}`.trim();
+      });
       if (failed > 0) {
         return note(`${plural(failed, "test")} failed, ${passed} passed`, "bad", details);
       }
@@ -235,7 +285,8 @@ export function describeEvent(payload: Payload, taskTitles: Record<string, strin
     case "review_submitted": {
       const { verdict, comments } = payload.review;
       const details = comments.map(({ severity, file, line, text }) => {
-        const place = line === null ? file : `${file} line ${line}`;
+        const path = projectPath(file);
+        const place = line === null ? path : `${path} line ${line}`;
         return `${SEVERITIES[severity]}, ${place}: ${text}`;
       });
       return note(VERDICTS[verdict].text, VERDICTS[verdict].tone, details);

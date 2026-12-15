@@ -1,3 +1,4 @@
+import urllib.request
 import uuid
 from collections.abc import Iterator
 
@@ -5,7 +6,7 @@ import docker
 import pytest
 
 from app.config import get_settings
-from app.sandbox.container import Sandbox, _CappedBuffer, volume_name
+from app.sandbox.container import PREVIEW_PORT, Sandbox, _CappedBuffer, volume_name
 
 
 def test_capped_buffer_keeps_everything_under_limit() -> None:
@@ -77,3 +78,45 @@ def test_exec_caps_large_output(sandbox: Sandbox) -> None:
 def test_toolchains_are_installed(sandbox: Sandbox) -> None:
     result = sandbox.exec("python --version && node --version && git --version", 30, 4096)
     assert result.exit_code == 0, result.stderr
+
+
+# Prints the real uid of every process whose command line runs http.server.
+SERVER_UIDS = """python -c '
+import pathlib
+for proc in pathlib.Path("/proc").glob("[0-9]*"):
+    try:
+        args = (proc / "cmdline").read_bytes().split(b"\\0")
+        status = (proc / "status").read_text()
+    except OSError:
+        continue
+    if b"http.server" in args:
+        print(next(line.split()[1] for line in status.splitlines() if line.startswith("Uid:")))
+'"""
+
+
+@pytest.mark.docker
+def test_preview_port_is_published_on_loopback_only(sandbox: Sandbox) -> None:
+    port = sandbox.preview_host_port()
+    assert port > 0
+    sandbox._container.reload()
+    bindings = sandbox._container.ports[f"{PREVIEW_PORT}/tcp"]
+    assert bindings is not None
+    (binding,) = bindings
+    assert binding["HostIp"] == "127.0.0.1"
+
+
+@pytest.mark.docker
+def test_preview_serves_the_workspace_on_the_published_port(sandbox: Sandbox) -> None:
+    page = "<!doctype html><title>Preview</title><h1>Built by the team</h1>"
+    assert sandbox.exec(f"printf '%s' '{page}' > index.html", 30, 4096).exit_code == 0
+
+    sandbox.start_preview()
+
+    url = f"http://127.0.0.1:{sandbox.preview_host_port()}/index.html"
+    with urllib.request.urlopen(url, timeout=10) as response:
+        assert response.status == 200
+        assert response.read().decode() == page
+    # The server runs as the non-root sandbox user (uid 1000), like every agent command.
+    uids = sandbox.exec(SERVER_UIDS, 30, 4096)
+    assert uids.exit_code == 0, uids.stderr
+    assert uids.stdout.split() == ["1000"]

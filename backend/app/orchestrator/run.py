@@ -7,6 +7,10 @@ artifacts and the code. Every transition is persisted on the run and recorded as
 The user takes part through three calls the API makes: `submit_answers` for the PM's
 questions, `resolve_gate` for the spec, design and final gates, and `cancel_run`.
 
+`execute_run` takes the team that does the work: the full team, the team without the
+Reviewer, or a single agent. The API always runs the full team; the other two are the
+ablations the evaluation compares (ARCHITECTURE § Evaluation).
+
 Every outcome ends with exactly one final event: `run_finished` when the user accepts the
 result or cancels, `run_failed` with a readable reason otherwise. The sandbox container is
 removed in every outcome; its volume is kept so the workspace can still be browsed.
@@ -18,14 +22,23 @@ import logging
 import shlex
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 import docker
 from anthropic import AsyncAnthropic
 from pydantic import BaseModel
 
 from app.agents.checks import check_design, check_spec
-from app.agents.roles import ARCHITECT, ASK_USER_TOOL, ENGINEER, PM, QA, REVIEWER, Role
+from app.agents.roles import (
+    ARCHITECT,
+    ASK_USER_TOOL,
+    ENGINEER,
+    PM,
+    QA,
+    REVIEWER,
+    SINGLE_AGENT,
+    Role,
+)
 from app.config import get_settings
 from app.llm.client import make_async_client
 from app.llm.cost import RunCost
@@ -47,6 +60,7 @@ from app.orchestrator.messages import (
     pm_message,
     qa_message,
     reviewer_message,
+    single_agent_message,
 )
 from app.orchestrator.scheduler import run_tasks
 from app.sandbox.container import Sandbox
@@ -96,6 +110,30 @@ GIT_TIMEOUT_S = 60
 # Far more than the commit messages of one step; a longer log fails loudly.
 COMMIT_LOG_LIMIT_BYTES = 256 * 1024
 QA_COMMIT_MESSAGE = "QA: tests for the acceptance criteria"
+# A finished project with this file at the workspace root is served for the preview.
+PREVIEW_PAGE = "index.html"
+
+# Who does the work. "full" is the PM, Architect, Engineers, QA and Reviewer; "no_reviewer"
+# is the same team without the Reviewer; "single_agent" is one agent with every workspace
+# tool and no other role.
+Team = Literal["full", "no_reviewer", "single_agent"]
+
+# The single agent's one task: the whole idea. It owns no listed files because it may
+# write any file in the workspace.
+SINGLE_AGENT_TASK = Task(
+    id="T1",
+    title="Build and test the project",
+    description=(
+        "Build the whole project the idea describes, with automated tests for every "
+        "requirement, and run them."
+    ),
+    owned_files=[],
+    depends_on=[],
+    status="pending",
+    kind="build",
+    source="design",
+    iteration=0,
+)
 
 GATE_NAMES: dict[GateKind, str] = {
     "spec": "specification",
@@ -326,8 +364,8 @@ async def _require_run(run_id: str) -> Run:
 # --- the run ---------------------------------------------------------------------------------
 
 
-async def execute_run(run_id: str) -> None:
-    """Runs the project to its end and records the outcome on the run.
+async def execute_run(run_id: str, team: Team = "full") -> None:
+    """Runs the project to its end with `team` and records the outcome on the run.
 
     Raises only when the outcome itself cannot be recorded (for example the database is
     gone), or when cancelled by anything other than `cancel_run`.
@@ -337,7 +375,7 @@ async def execute_run(run_id: str) -> None:
         run = await _require_run(run_id)
         cost = RunCost(budget_usd=run.settings.budget_usd)
         try:
-            await _execute(run, control, cost)
+            await _execute(run, control, cost, team)
         except asyncio.CancelledError:
             if not control.cancel_requested:
                 raise
@@ -394,26 +432,40 @@ async def _record_cancelled(run_id: str, cost_usd: float | None) -> None:
     await append_event(run_id, None, RunFinished(type="run_finished", status="cancelled"))
 
 
-async def _execute(run: Run, control: _Control, cost: RunCost) -> None:
-    """Creates the sandbox, runs every phase, removes the container, then waits for the
-    user to accept the finished project.
+async def _execute(run: Run, control: _Control, cost: RunCost, team: Team) -> None:
+    """Creates the sandbox, runs every phase, then waits for the user to accept the finished
+    project. The container stays until then, so a web page the team built can be previewed;
+    it is removed once the user accepts, and in every other outcome.
     """
     docker_client = await asyncio.to_thread(docker.from_env)
     client = make_async_client()
     try:
         sandbox = await asyncio.to_thread(Sandbox.create, docker_client, get_settings(), run.id)
-        execution = _Execution(run, control, cost, sandbox, client)
+        execution = _Execution(run, control, cost, sandbox, client, team)
         try:
             await execution.phases()
+            if await asyncio.to_thread(has_web_page, sandbox):
+                await asyncio.to_thread(sandbox.start_preview)
+            await execution.open_gate("final")
         except BaseException:
             await _remove_after_failure(sandbox, run.id)
             raise
-        # Nothing runs in the sandbox any more; the workspace stays browsable without it.
+        # The workspace stays browsable without the container.
         await asyncio.to_thread(sandbox.remove)
-        await execution.open_gate("final")
     finally:
         await client.close()
         docker_client.close()
+
+
+def has_web_page(sandbox: Sandbox) -> bool:
+    """Whether the workspace root has an index.html, the page the preview shows."""
+    result = sandbox.exec(f"test -f {PREVIEW_PAGE}", GIT_TIMEOUT_S, 1024)
+    if result.exit_code not in (0, 1):
+        raise RuntimeError(
+            f"Could not check the workspace for {PREVIEW_PAGE} (exit code {result.exit_code}): "
+            f"{result.stderr.strip()[:500]}"
+        )
+    return result.exit_code == 0
 
 
 async def _remove_after_failure(sandbox: Sandbox, run_id: str) -> None:
@@ -437,6 +489,7 @@ class _Execution:
     cost: RunCost
     sandbox: Sandbox
     client: AsyncAnthropic
+    team: Team
     last_commit: str = ""
     commit_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     free_engineers: list[int] = field(default_factory=list)
@@ -449,10 +502,18 @@ class _Execution:
         return self.run.id
 
     async def phases(self) -> None:
-        settings = self.run.settings
         base_commit = await asyncio.to_thread(init_repo, self.sandbox)
         self.last_commit = base_commit
+        if self.team == "single_agent":
+            await self.single_agent_phases()
+        else:
+            await self.team_phases(base_commit)
+        await self.set_phase("done")
 
+    async def team_phases(self, base_commit: str) -> None:
+        """SPEC, DESIGN, then BUILD, TEST and REVIEW until the tests pass and the review
+        approves. Without a Reviewer, passing tests end the run."""
+        settings = self.run.settings
         await self.set_phase("spec")
         spec = await self.produce(PM, pm_message(self.run), Spec, ask_user=self.ask_user)
         await asyncio.to_thread(runs.save_artifact, self.run_id, spec)
@@ -483,6 +544,8 @@ class _Execution:
             await self.set_phase(phase)
             report = await self.test(spec, design, tasks)
             phase = next_phase("test", tests_passed=report.failed == 0)
+            if phase == "review" and self.team == "no_reviewer":
+                break
             if phase == "build":
                 still_failing = failing_tests(report)
                 fixes = fix_tasks_from_report(report, tasks, iteration + 1)
@@ -503,7 +566,30 @@ class _Execution:
                 await self.save_task(task)
             tasks = [*tasks, *fixes]
 
-        await self.set_phase("done")
+    async def single_agent_phases(self) -> None:
+        """BUILD and TEST until the tests pass: the single agent builds and tests the whole
+        idea, then the run goes by its own run of the agent's test command. Failing tests
+        become a fix task for the same agent, within the same iteration cap as the team."""
+        build_task = SINGLE_AGENT_TASK
+        task = build_task
+        await self.save_task(task)
+        iteration = 0
+        while True:
+            await self.set_phase("build")
+            own_report = await self.single_agent_step(task)
+            await self.set_phase("test")
+            report = await self.check_tests(own_report.command, own_report, [build_task])
+            if report.failed == 0:
+                return
+            reason = iteration_cap_reason(
+                iteration + 1, self.run.settings.max_iterations, failing_tests(report)
+            )
+            if reason is not None:
+                raise RunStoppedError(reason)
+            iteration += 1
+            # Every failure belongs to the one build task, so this is a single fix task.
+            (task,) = fix_tasks_from_report(report, [build_task], iteration)
+            await self.save_task(task)
 
     # --- steps -------------------------------------------------------------------------------
 
@@ -539,16 +625,40 @@ class _Execution:
         )
         return [current[task.id] for task in tasks]
 
+    async def single_agent_step(self, task: Task) -> TestReport:
+        """The single agent works on `task` with no limit on the files it writes; its work
+        is committed as one step. Returns the agent's own test report."""
+        await self.save_task(task.model_copy(update={"status": "in_progress"}))
+        try:
+            own_report = await self.produce(
+                SINGLE_AGENT,
+                single_agent_message(self.run, task),
+                TestReport,
+                task_id=task.id,
+            )
+        except AgentError:
+            await self.save_task(task.model_copy(update={"status": "failed"}))
+            raise
+        await asyncio.to_thread(commit_step, self.sandbox, f"{task.id}: {task.title}")
+        await self.emit_new_commits()
+        await self.save_task(task.model_copy(update={"status": "done"}))
+        return own_report
+
     async def test(self, spec: Spec, design: Design, tasks: list[Task]) -> TestReport:
         """QA writes and runs the tests; the run then goes by its own run of the test command,
         so a wrong report from QA cannot end the run."""
         qa_report = await self.produce(QA, qa_message(spec, design, tasks), TestReport)
         await asyncio.to_thread(commit_step, self.sandbox, QA_COMMIT_MESSAGE)
         await self.emit_new_commits()
-        test_run = await asyncio.to_thread(
-            run_tests, self.sandbox, design.test_command, TEST_TIMEOUT_S
-        )
-        report = ground_truth_report(test_run, qa_report, tasks)
+        return await self.check_tests(design.test_command, qa_report, tasks)
+
+    async def check_tests(
+        self, command: str, agent_report: TestReport, tasks: list[Task]
+    ) -> TestReport:
+        """Runs `command` in the sandbox and records the report the run goes by. The agent's
+        own report only says which tasks each failure belongs to."""
+        test_run = await asyncio.to_thread(run_tests, self.sandbox, command, TEST_TIMEOUT_S)
+        report = ground_truth_report(test_run, agent_report, tasks)
         await asyncio.to_thread(runs.save_artifact, self.run_id, report)
         await self.emit(None, TestReportSubmitted(type="test_report_submitted", report=report))
         return report

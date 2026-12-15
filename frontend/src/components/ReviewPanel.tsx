@@ -28,7 +28,7 @@ export const ReviewPanel = memo(function ReviewPanel({ latest, ended }: Props) {
     return (
       <p className="run-empty">
         {ended
-          ? "The code was never reviewed."
+          ? "The project ended before the code was reviewed."
           : "Comments appear here after the code is reviewed."}
       </p>
     );

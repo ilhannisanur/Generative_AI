@@ -28,6 +28,7 @@ import {
   RowsField,
   useFocusFirstError,
 } from "./Field";
+import { Prose } from "./Prose";
 import type { Sending } from "./UserRequestCard";
 
 /** `onApprove` gets the changed design, or null when nothing was changed. */
@@ -298,7 +299,9 @@ function DesignText({ design }: { design: Design }) {
   const titles = new Map(design.tasks.map((task) => [task.id, taskName(task)]));
   return (
     <div className="document">
-      <p>{design.stack}</p>
+      <p>
+        <Prose text={design.stack} />
+      </p>
 
       <h3>Tasks</h3>
       <ol className="stages">
@@ -309,7 +312,9 @@ function DesignText({ design }: { design: Design }) {
               {stage.map((task) => (
                 <li key={task.id} className="task">
                   <p className="task-title">{taskName(task)}</p>
-                  <p>{task.description}</p>
+                  <p>
+                    <Prose text={task.description} />
+                  </p>
                   <p className="task-note">
                     Files: <code>{task.owned_files.map(projectPath).join(", ")}</code>
                   </p>
@@ -330,11 +335,13 @@ function DesignText({ design }: { design: Design }) {
 
       {design.interfaces.length > 0 && <h3>Interfaces</h3>}
       {design.interfaces.map(({ module, description, signatures }, index) => (
-        <section key={index}>
+        <section key={index} className="document-interface">
           <h4>
             <code>{projectPath(module)}</code>
           </h4>
-          <p>{description}</p>
+          <p>
+            <Prose text={description} />
+          </p>
           {signatures.length > 0 && <pre className="output">{signatures.join("\n")}</pre>}
         </section>
       ))}
