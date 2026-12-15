@@ -14,6 +14,9 @@ from app.sandbox.workspace import changed_paths, init_repo
 from app.schemas.artifacts import Task, TaskResult, TaskStatus
 from app.tools import ToolContext
 
+# How long a test task waits for another task's signal before the test fails.
+WAIT_LIMIT_S = 30.0
+
 
 def make_task(
     task_id: str,
@@ -203,9 +206,11 @@ class Recorder:
             self.event(self.written, task.id).set()
             await asyncio.sleep(self.delays.get(task.id, self.delay))
             if task.id in self.waits_for_writes_of:
-                await self.event(self.written, self.waits_for_writes_of[task.id]).wait()
+                other = self.waits_for_writes_of[task.id]
+                await self.wait(self.written, other, f"{task.id} waited for the files of {other}")
             if task.id in self.waits_for:
-                await self.event(self.ended, self.waits_for[task.id]).wait()
+                other = self.waits_for[task.id]
+                await self.wait(self.ended, other, f"{task.id} waited for {other} to end")
             if task.id in self.fail:
                 raise AgentError(f"{task.id} could not finish")
             return result_for(task)
@@ -221,6 +226,13 @@ class Recorder:
     @staticmethod
     def event(events: dict[str, asyncio.Event], task_id: str) -> asyncio.Event:
         return events.setdefault(task_id, asyncio.Event())
+
+    async def wait(self, events: dict[str, asyncio.Event], task_id: str, what: str) -> None:
+        # A signal that never comes fails the test instead of hanging it.
+        try:
+            await asyncio.wait_for(self.event(events, task_id).wait(), WAIT_LIMIT_S)
+        except TimeoutError:
+            raise AssertionError(f"{what} for more than {WAIT_LIMIT_S:.0f} s") from None
 
 
 def git_log(sandbox: Sandbox) -> list[str]:
